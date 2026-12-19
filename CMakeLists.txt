@@ -39,7 +39,7 @@ if(NOT IS_DIRECTORY "${PSX_PRELOADED_MODS}")
 endif()
 
 # Micro Machines V3 takes 2 pads directly and up to 8 on two multitaps.
-set(MMV3_MAX_PLAYERS 2 CACHE STRING
+set(MMV3_MAX_PLAYERS 8 CACHE STRING
     "Players the runtime can host (2 = two pads, 5 = one multitap, 8 = two)")
 psxrecomp_add_game_runtime(psx-runtime
     PRELOADED_MODS_DIR "${PSX_PRELOADED_MODS}"

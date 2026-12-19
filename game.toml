@@ -4,7 +4,7 @@
 [game]
 name = "Micro Machines V3"
 id = "SLES-00016"
-players = 2
+players = 8
 exe = "disc/SLES_000.16"
 disc = "disc/game.cue"  # placeholder; the setup wizard stores the player's own disc in user settings
 load_address = "0x80018000"
