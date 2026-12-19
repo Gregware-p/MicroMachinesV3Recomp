@@ -1,7 +1,8 @@
 [submodule "psxrecomp"]
 	path = psxrecomp
-	url = https://github.com/BenGlut/psxrecomp.git
-	branch = micro-machines-v3
+	url = https://github.com/Gregware-p/psxrecomp.git
+	branch = mmv3-integration
 [submodule "recomp-ui"]
 	path = recomp-ui
-	url = https://github.com/RetroPortingToolKit/recomp-ui.git
+	url = https://github.com/Gregware-p/recomp-ui.git
+	branch = mmv3-integration
