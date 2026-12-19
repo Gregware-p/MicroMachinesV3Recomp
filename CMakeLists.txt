@@ -62,6 +62,10 @@ psxrecomp_add_game_runtime(psx-runtime
     CODEGEN_SETUP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/codegen_setup.c"
 )
 
+# Physical key immediately to the left of Return on a Swiss keyboard.
+target_compile_definitions(psx-runtime PRIVATE
+    PSX_HD_TEXTURE_TOGGLE_SCANCODE=SDL_SCANCODE_RIGHTBRACKET)
+
 # Stage runtime configs next to the exe for direct build/ launches. Only copy
 # files that exist — never fail POST_BUILD when game_options.toml is absent.
 # Title-owned trusted plugins (statically linked; activated only through the
