@@ -4,7 +4,7 @@
 [game]
 name = "Micro Machines V3"
 id = "SLES-00016"
-players = 2
+players = 8
 exe = "disc/SLES_000.16"
 disc = "disc/game.cue"  # placeholder; the setup wizard stores the player's own disc in user settings
 load_address = "0x80018000"
@@ -80,6 +80,8 @@ slti_sites = ["0x800312B8", "0x80031208", "0x80031260", "0x8003140C", "0x800313F
 bltz_sites = ["0x800312CC", "0x8003121C", "0x80031274", "0x80031420", "0x80031410"]
 
 [controller]
+multitap = false
+multitap_analog = false
 default_mode = "digital"
 
 # Online mount gate: digests + track count + optional TOC fingerprint

@@ -39,8 +39,12 @@ if(NOT IS_DIRECTORY "${PSX_PRELOADED_MODS}")
 endif()
 
 # Micro Machines V3 takes 2 pads directly and up to 8 on two multitaps.
-set(MMV3_MAX_PLAYERS 2 CACHE STRING
+set(MMV3_MAX_PLAYERS 8 CACHE STRING
     "Players the runtime can host (2 = two pads, 5 = one multitap, 8 = two)")
+if(MMV3_MAX_PLAYERS LESS 8)
+    message(STATUS "MMV3_MAX_PLAYERS limits this build to ${MMV3_MAX_PLAYERS} players. "
+                   "Reconfigure with -DMMV3_MAX_PLAYERS=8 for two multitaps.")
+endif()
 psxrecomp_add_game_runtime(psx-runtime
     PRELOADED_MODS_DIR "${PSX_PRELOADED_MODS}"
     ENABLE_NETPLAY_IF_PRESENT
@@ -74,12 +78,14 @@ target_compile_definitions(psx-runtime PRIVATE
 # Up to 8 cars in single-player Challenge: mmv3.challenge (mmv3_challenge.c).
 # Race camera zoom (Close / Normal / Far, Select in a race): mmv3.zoom (mmv3_zoom.c).
 # Hidden stages (SECRET 1-3 Challenge groups after ROCK HARD): mmv3.stages (mmv3_stages.c).
+# Golden Grommet cup (Challenge groups as points cups): mmv3.cup (mmv3_cup.c).
 target_sources(psx-runtime PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_widescreen.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_netplay.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_challenge.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_zoom.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_stages.c")
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_stages.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_cup.c")
 
 foreach(_PSX_RUNTIME_CONFIG game.toml game_options.toml)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_PSX_RUNTIME_CONFIG}")

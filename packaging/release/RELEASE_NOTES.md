@@ -7,9 +7,18 @@ Micro Machines V3 Recompiled: a self-compile kit for Linux x64, Windows x64 and 
 - More cars in Challenge is in the launcher's Mods page too (off by default): single-player Challenge races with 6, 7 or 8 cars instead of 5, each opponent a different character.
 - Race zoom is in the Mods page too (off by default): Close, Normal or Far camera in races, and Select switches between them during a race.
 - Hidden stages is in the Mods page too (off by default): three SECRET groups in the Challenge once ROCK HARD is won, with the 13 tracks the single-player Challenge never visits.
+- Golden Grommet cup is in the Mods page too (off by default): every Challenge group raced as a points cup, with the standings after each race.
+- Up to 8 players: two multitaps can be enabled in Settings → General → Input → Multitap (off by default).
 - Overlays (front end and races) are compiled in the background the first time they run, then cached: the very first menus and race of a new install may run a little slower.
 
 See the README for what you need and the build tools the kit uses.
+
+**Changes in 0.5.0:**
+
+- New mod **Golden Grommet cup** (`mmv3.cup`, Gameplay, experimental): every single-player Challenge group is raced as a points cup. Each race gives 10, 8, 6, 5, 4, 3, 2 or 1 points by finishing place and no life is lost after a race; the game's own CURRENT STANDINGS screen, filled with the cup points, follows each RACE RESULTS screen. After the last race, first on points wins the group (a tie goes to the better place in that race); otherwise the Challenge is over and the game offers to race it again. Offline play only. Tested in game (macOS): a whole BEGINNERS group lost (final standings, then the game's Game Over and the offer to race again) and won (group completed, next group starts) in English; the standings in French, German, Italian and Spanish; and 8 cars with More cars in Challenge (eight standings rows, every opponent scored separately). Known issue: when a cup is won without winning its last race, the standings and group-completed screens can show another character's portrait above the player's name.
+- **Up to 8 players** (contributed by Gregware-p): the game is built for two multitaps (8 players). Normal pads stay the default; enable **Multitap** in Settings → General → Input for 3 to 8 local players, and leave *Multitap analog* off. With Multitap on, a held direction can occasionally skip a menu choice (a framework limit), so turn it off again for 1 and 2 players. Tested here: solo, local 2 players and 2-player netplay with Multitap off; 8 controllers were tested by the contributor.
+- The repository now has a license: PolyForm Noncommercial 1.0.0, the same as psxrecomp. It covers this project's code only, not the game.
+- New asset tools in the repository (`tools/assets/`, not in the kits): export the textures, cars, track scenes, front end, FMV, music and sounds from your own disc.
 
 **Changes in 0.4.0:**
 
