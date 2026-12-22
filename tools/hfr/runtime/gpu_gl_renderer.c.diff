@@ -592,19 +592,25 @@
      GL_PRESENT_THREAD_TEST_HOOK(slot);
  #endif
      if (PRESENT_DIAGNOSTICS && p_glQueryCounter && p_glGetQueryObjectiv && p_glGetQueryObjectui64v) {
-@@ -9963,9 +10249,10 @@
+@@ -9963,9 +10249,16 @@
              s_plat_qi = (s_plat_qi + 1) % PLAT_Q;
          }
      }
      void *done = p_glFenceSync(PT_SYNC_GPU_COMMANDS_COMPLETE, 0);
 -    gl_window_swap();
-+    if (mmv3_hfr_interpolating()) hd_original(slot);
-+    else gl_window_swap();
++    if (mmv3_hfr_interpolating()) {
++        /* A held pose skips the swap that normally flushes the fence. */
++        if (!done) glFinish();
++        else if (hd.doublon) glFlush();
++        hd_original(slot);
++    } else {
++        gl_window_swap();
++    }
      vblank_note_present(plat_sample != 0);
      return done;
  }
 
-@@ -10045,10 +10332,11 @@
+@@ -10045,10 +10338,11 @@
  static void gl_present_swap_at(uint64_t at_ns, uint64_t expire_ns) {
      if (!s_pt_on) { gl_window_swap(); return; }
      (void)pt_target_fbo();   /* a frame that never bound 0 still has its slot */
@@ -617,7 +623,7 @@
      if (done) { p_glWaitSync(done, 0, PT_TIMEOUT_IGNORED); p_glDeleteSync(done); }
      /* Whatever is bound as the window now means the new slot. */
      GLint d = 0, r = 0;
-@@ -10699,8 +10987,9 @@
+@@ -10699,8 +10993,9 @@
          gl_rth_acquire("present_oversize");
      }
      if (!s_ctx || !s_raster_ok) return;
@@ -627,7 +633,7 @@
      flush_tex_batch();
      flush_cpu_upload();
      PSTAGE(1);
-@@ -10782,8 +11071,11 @@
+@@ -10782,8 +11077,11 @@
          postfx_note_source(src_fbo, src_tex, tw, th, src_x, src_y, w, h);
          if (rth_replaying()) seq_grab(src_fbo, src_x, src_y, w, h, src_scale, 0);
      }
@@ -639,7 +645,7 @@
      gpu_timeline_note(GTL_PRESENT, geometry?GTL_PATH_GEOMETRY:GTL_PATH_VRAM_FBO,
                        (uint32_t)disp_x | ((uint32_t)disp_y << 16));
      hold_capture_drawable();
-@@ -11805,8 +12097,16 @@
+@@ -11805,8 +12103,16 @@
      for (int i = 0; i < n && i < 8; i++) hd.args[i] = v[i];
      size_t bytes = sizeof hd;
      for (int i = 0; i < OVERLAY_COUNT; i++)
@@ -656,7 +662,7 @@
      if (!p) return 0;
      memcpy(p, &hd, sizeof hd);
      uint8_t *q = p + sizeof hd;
-@@ -11815,8 +12115,12 @@
+@@ -11815,8 +12121,12 @@
              size_t n4 = (size_t)hd.w[i] * hd.h[i] * 4u;
              memcpy(q, px[i], n4);
              q += n4;
@@ -669,7 +675,7 @@
      host_osd_present_done();
      { extern void psx_ws_dbg_gate_frame_snapshot(void); psx_ws_dbg_gate_frame_snapshot(); }
      s_rth_presents++;
-@@ -11840,9 +12144,20 @@
+@@ -11840,9 +12150,20 @@
          skipped_last = 1;
          return;
      }
@@ -690,7 +696,38 @@
 
  /* Present a recorded present's payload (header, overlay copies). */
  static void rth_present_payload(uint16_t op, const uint8_t *p) {
-@@ -12546,8 +12861,12 @@
+@@ -12504,15 +12825,28 @@
+     }
+     s_rthx_prim = 0;
+ }
+
++/* The composing context moves between the render and emulation threads.
++ * With HFR swapping the same window on a third thread, WGL can transiently
++ * reject the transfer. Drawing without a context leaves the previous image
++ * in the slot. Drain outstanding swaps only on failure, while the rendering
++ * queue is idle and its mutex is released. Never spin on a lost context. */
++static void mmv3_make_current(SDL_GLContext context) {
++    if (SDL_GL_MakeCurrent(s_win, context) == 0 || !mmv3_hfr_interpolating())
++        return;
++    if (s_pt_on) pt_drain();
++    if (SDL_GL_MakeCurrent(s_win, context) != 0)
++        fprintf(stderr, "High Frame Rate: OpenGL context transfer failed: %s\n", SDL_GetError());
++}
++
+ static void gl_rth_ctx(void *user, int current) {
+     (void)user;
+     if (current) {
+-        SDL_GL_MakeCurrent(s_win, s_ctx);
++        mmv3_make_current(s_ctx);
+     } else {
+         glFlush();
+-        SDL_GL_MakeCurrent(s_win, NULL);
++        mmv3_make_current(NULL);
+         if (rt_on_render_thread() && s_rthf_open) s_rthf_taint = 1;
+     }
+ }
+
+@@ -12546,8 +12880,12 @@
      cfg.user = NULL;
      cfg.tick = presentation_display_tick;
      cfg.idle = gl_rth_idle;

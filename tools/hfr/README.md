@@ -31,15 +31,21 @@ A session that still requests it cannot start.
 ## Implementation and checks
 
 - `mods/plugins/mmv3_hfr.c` reads the selected options at session start and
-  gates extra CPU capacity on the race loop. No global PAL clock change is needed.
+  gates extra CPU capacity on the race loop. A VBlank arriving during another
+  interrupt gets a fresh handler entry for the controller poll. The two signals
+  for one video field share a single pending bit. PAL clocks keep running.
 - `tools/hfr/prepare.py` generates the guarded overlays for all five languages
   and embeds the OpenGL shaders. CMake stages one combined title catalog.
 - The pinned runtime exposes no public hook for several presentation and
-  session operations. CMake builds local copies of four translation units,
+  session operations. CMake builds local copies of five translation units,
   leaving the submodule unchanged. Review the exact edits in `tools/hfr/runtime/`
   when updating the framework. Missing or ambiguous context fails configuration.
+- If the driver refuses an OpenGL context transfer during interpolation,
+  wait for pending swaps to finish and retry once. Flush the return fence
+  explicitly on held frames that skip the window swap.
 - Run `python -B tools/hfr/test_hfr.py -v` with the submodules present. A C11
-  compiler on PATH enables the activation and clock test. No game data is needed.
+  compiler on PATH enables the activation and clock test. CMake checks both
+  audio configurations. No game data is needed.
 
 For an in-game check, compare Baguette Balance with Stinky Sinks in time
 trial. Repeat with eight local vehicles through elimination and restart.

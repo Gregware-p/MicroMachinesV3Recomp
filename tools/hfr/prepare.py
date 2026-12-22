@@ -187,10 +187,20 @@ def prepare(runtime, build):
         runtime
     ):
         raise ValueError("High Frame Rate needs a separate binary directory")
-    for filename in ("main.cpp", "gte.cpp", "mod_runtime.cpp", "gpu_gl_renderer.c"):
+    for filename in (
+        "main.cpp",
+        "gte.cpp",
+        "mod_runtime.cpp",
+        "gpu_gl_renderer.c",
+        "interrupts.c",
+    ):
         source = (runtime / filename).read_text(encoding="utf-8")
         edits = (HERE / "runtime" / (filename + ".diff")).read_text(encoding="utf-8")
         write(build / "src" / filename, apply_edits(source, edits, filename))
+    wrapper = (runtime / "interrupts_block_audio.c").read_text(encoding="utf-8")
+    if wrapper.count('#include "interrupts.c"') != 1:
+        raise ValueError("Review the block audio scheduler against the framework pin")
+    write(build / "src/interrupts_block_audio.c", wrapper)
     write(build / "src/programmes.h", "".join(embed_shaders()))
     # The framework still stages and audits a single complete title catalog.
     catalog = GAME / "mods/preloaded"

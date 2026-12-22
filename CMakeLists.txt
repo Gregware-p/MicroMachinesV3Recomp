@@ -92,6 +92,11 @@ target_sources(psx-runtime PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_ladder.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_cup.c")
 
+mmv3_hfr_attach_scheduler(psx-runtime)
+if(TARGET psx-runtime-pgxp)
+    mmv3_hfr_attach_scheduler(psx-runtime-pgxp)
+endif()
+
 foreach(_PSX_RUNTIME_CONFIG game.toml game_options.toml)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_PSX_RUNTIME_CONFIG}")
         add_custom_command(TARGET psx-runtime POST_BUILD

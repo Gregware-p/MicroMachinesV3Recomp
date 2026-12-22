@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -112,6 +113,52 @@ class HighFrameRate(unittest.TestCase):
         self.assertEqual(prepare(runtime, self.folder), catalog)
         self.assertEqual(outputs(), before)
         self.assertEqual([p.read_bytes() for p in files], original)
+
+    def test_scheduler_variants(self):
+        # The framework may select the block-audio wrapper after collecting
+        # the common sources. Both selections must use the guarded scheduler.
+        if not shutil.which("cmake"):
+            self.skipTest("CMake is required to check the runtime targets")
+        project = self.folder / "CMakeLists.txt"
+        project.write_text(
+            """
+cmake_minimum_required(VERSION 3.20)
+project(CheckScheduler LANGUAGES NONE)
+set(PSXRECOMP_ROOT "${GAME}/psxrecomp")
+set(CMAKE_CURRENT_SOURCE_DIR "${GAME}")
+foreach(unit main.cpp mod_runtime.cpp gte.cpp gpu_gl_renderer.c)
+    list(APPEND PSXRECOMP_RUNTIME_SOURCES "${PSXRECOMP_ROOT}/runtime/src/${unit}")
+endforeach()
+include("${GAME}/tools/hfr/HighFrameRate.cmake")
+foreach(unit interrupts.c interrupts_block_audio.c)
+    add_custom_target(${unit} SOURCES "${PSXRECOMP_ROOT}/runtime/src/${unit}")
+    mmv3_hfr_attach_scheduler(${unit})
+    get_target_property(selected ${unit} SOURCES)
+    if(NOT selected STREQUAL "${CMAKE_CURRENT_BINARY_DIR}/mmv3-hfr/src/${unit}")
+        message(FATAL_ERROR "Incorrect interrupt scheduler for ${unit}")
+    endif()
+endforeach()
+""",
+            encoding="utf-8",
+        )
+        build = self.folder / "build"
+        subprocess.run(
+            [
+                "cmake",
+                "-S",
+                self.folder,
+                "-B",
+                build,
+                *(["-G", "Ninja"] if shutil.which("ninja") else []),
+                f"-DGAME={GAME.as_posix()}",
+                f"-DPython3_EXECUTABLE={sys.executable}",
+            ],
+            check=True,
+        )
+        generated = build / "mmv3-hfr/src"
+        wrapper = (generated / "interrupts_block_audio.c").read_text(encoding="utf-8")
+        self.assertIn('#include "interrupts.c"', wrapper)
+        self.assertTrue((generated / "interrupts.c").is_file())
 
     def test_activation_and_clock(self):
         tmp_path = self.folder
