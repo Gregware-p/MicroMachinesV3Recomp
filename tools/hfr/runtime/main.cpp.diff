@@ -1,0 +1,96 @@
+--- a/main.cpp
++++ b/main.cpp
+@@ -1,9 +1,12 @@
++#include "mmv3_hfr.h"
+ #if defined(PSX_HAS_SETUP_WIZARD) || defined(PSX_HAS_CODEGEN_SETUP_HOST)
+ #error Player-side setup and code generation are retired; build compiled title code.
+ #endif
+ #include <recomp_input.h>
+ #include "audio_sync.h"
++#include "gpu_hd_textures.h"
++extern "C" void hd_basculer(void);
+ #include "audio_catchup.h"
+ /* main.cpp — Phase 3 runtime entry point.
+  *
+  * Loads BIOS ROM, initializes CPU state + SDL display, calls into
+@@ -10564,8 +10567,22 @@
+                         toggle_live_pad_mode(s);
+         } else if (ev.type == SDL_MOUSEBUTTONDOWN) {
+             latch_mouse_button_down(ev.button);
+         } else if (ev.type == SDL_KEYDOWN) {
++            if (mmv3_hfr_interpolating() && !ev.key.repeat &&
++#if defined(PSX_SDL3)
++                ev.key.scancode == SDL_SCANCODE_RIGHTBRACKET &&
++                !(ev.key.mod & (KMOD_SHIFT | KMOD_CTRL | KMOD_ALT | KMOD_GUI)) &&
++#else
++                ev.key.keysym.scancode == SDL_SCANCODE_RIGHTBRACKET &&
++                !(ev.key.keysym.mod & (KMOD_SHIFT | KMOD_CTRL | KMOD_ALT | KMOD_GUI)) &&
++#endif
++                sdl_window && ev.key.windowID == SDL_GetWindowID(sdl_window) &&
++                host_hotkey_input_focused() && !psx_host_ui_capture_active() &&
++                gpu_hd_textures_replacements_enabled()) {
++                hd_basculer();
++                continue;
++            }
+ #if defined(PSX_SDL3)
+             const SDL_Keymod mod = ev.key.mod;
+             const SDL_Keycode key = ev.key.key;
+             const SDL_Scancode scancode = ev.key.scancode;
+@@ -15997,8 +16014,9 @@
+             for (int i = 0; i < feature_count; ++i) {
+                 RecompLauncherCModFeature feature{};
+                 if (!mods->feature_get(mods->ctx, i, &feature) || !feature.enabled)
+                     continue;
++                if (!std::strcmp(feature.package_id, MMV3_HFR_PACKAGE)) continue;
+                 /* Host-only features stay each player's own: never part
+                  * of the published plan. */
+                 if (PSXRecompV4::mod_runtime_feature_host_only(feature.package_id,
+                                                                feature.id))
+@@ -19139,10 +19157,10 @@
+         gi->valid_base_aspect = valid_base_aspect;
+         gi->base_aspect_hint = "Enter W:H from 1:2 to 4:1, with up to four digits per number.";
+ #endif
+         const PSXModNetplayProfile *view_profile = psx_mod_netplay_profile();
+-        if (view_profile && view_profile->loading_plugin_id)
+-            gi->netplay_mode_changed = [](int active) {
++        (void)view_profile;
++        gi->netplay_mode_changed = [](int active) {
+                 PSXRecompV4::mod_runtime_set_netplay_lobby_view(active != 0);
+             };
+         gi->renderer_labels = kPsxRendererLabels;
+         gi->num_renderers = vulkan_offered_b ? 3 : 2;
+@@ -23084,9 +23102,19 @@
+         // must not change guest-visible culling independently on one peer.
+         g_picture = netplay ? kOriginalAspect : g_preferred_base;
+         g_vertical_trim = 0;
+         g_trim_in_widescreen = false;
++        if (mmv3_hfr_interpolating()) {
++            /* The next boot reapplies environment overrides after preferences. */
++            g_render_thread = g_render_thread_pref;
++            g_present_thread = g_present_thread_pref;
++            g_render_thread_frames = 2;
++            g_present_thread_slots = 3;
++        }
++        mmv3_hfr_begin_session();
+         mod_runtime_activate_plugins();
++        if (!mmv3_hfr_apply(netplay)) return false;
++        if (mmv3_hfr_interpolating()) g_video_vsync = 0;
+ #ifdef PSX_SPEEDRUN
+         if (!psx_mod_feature_active(PSX_RUN_ID, "recording") || netplay) {
+             std::fprintf(stderr, "psxrecomp: speedrun requires local recording.\n");
+             return false;
+@@ -23557,8 +23585,14 @@
+                                   "(redraw|reprojection)\n", e);
+     }
+     if (const char* e = std::getenv("PSX_RENDER_THREAD_FRAMES"))
+         g_render_thread_frames = std::atoi(e) > 0 ? std::atoi(e) : 2;
++    if (mmv3_hfr_interpolating() && !psx_capture_requested()) {
++        g_render_thread = g_present_thread = 1;
++        g_render_thread_frames = 1;
++        g_present_thread_slots = 2;
++        g_frame_generation = 0;
++    }
+     /* Scanlines: env override wins over config, same as the corrections above,
+      * so a headless/free-run boot can be captured with the effect armed from the
+      * first present. PSX_SCANLINES=0/1; PSX_SCANLINE_STRENGTH=0..1. Pushed to the
+      * GL renderer, which holds the state and applies it per-draw. */

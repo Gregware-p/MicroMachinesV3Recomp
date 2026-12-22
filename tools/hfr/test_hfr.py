@@ -1,0 +1,168 @@
+"""Disc-free checks. Run with python -B tools/hfr/test_hfr.py."""
+
+import shutil
+import subprocess
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+from prepare import (
+    DISC,
+    GAME,
+    HERE,
+    HFR,
+    LAYOUTS,
+    PACKAGE,
+    _segments,
+    apply_edits,
+    digest,
+    prepare,
+    prepare_package,
+)
+
+
+class HighFrameRate(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+
+    def test_package(self):
+        prepare_package(self.folder)
+        manifest = tomllib.loads(
+            (self.folder / "manifest.toml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            manifest["target"], [{"game_id": "SLES-00016", "disc_sha256": DISC}]
+        )
+        (feature,) = manifest["feature"]
+        self.assertFalse(feature["default_enabled"])
+        self.assertEqual(
+            (feature["group"], feature["channel"]), ("Visual", "experimental")
+        )
+        self.assertEqual(
+            manifest["plugin"], [{"feature": feature["id"], "id": manifest["id"]}]
+        )
+        options = {item["id"]: item for item in manifest["option"]}
+        self.assertEqual(
+            {key: item["default"] for key, item in options.items()},
+            {"mode": "smooth", "scope": "both", "fps": "100"},
+        )
+
+        def choices(key):
+            return [c["value"] for c in options[key]["choice"]]
+
+        self.assertEqual(list(map(int, choices("fps"))), list(range(100, 1001, 50)))
+        self.assertEqual(choices("scope"), ["both", "races", "menus"])
+        self.assertEqual(choices("mode"), ["restaurant", "all", "smooth"])
+        self.assertEqual(set(LAYOUTS), {"ENG", "FRA", "GER", "ITA", "SPA"})
+        for mode in choices("mode"):
+            expected = {
+                offset: (digest(before), digest(after))
+                for lang in LAYOUTS
+                for i, (offset, before, after) in enumerate(_segments(lang))
+                if i == 0 or mode != "restaurant"
+            }
+            active = [
+                o
+                for o in manifest["overlay"]
+                if o.get("when", {}).get("mode", mode) == mode
+            ]
+            self.assertEqual(len(active), 5 if mode == "restaurant" else 35)
+            end = 0
+            for item in sorted(active, key=lambda o: o["offset"]):
+                data = (self.folder / item["file"]).read_bytes()
+                self.assertEqual(
+                    (item["target"], item["feature"]), ("disc_user", feature["id"])
+                )
+                self.assertGreaterEqual(item["offset"], end)
+                end = item["offset"] + len(data)
+                self.assertEqual(item["sha256"], digest(data))
+                self.assertEqual(
+                    expected.pop(item["offset"]),
+                    (item["expected_sha256"], item["sha256"]),
+                )
+            self.assertFalse(expected)
+
+    def test_unknown_framework_context(self):
+        diff = "--- a/test\n+++ b/test\n@@ -1,1 +1,1 @@\n-before\n+after\n"
+        self.assertEqual(apply_edits("before\n", diff, "test"), "after\n")
+        for text in ("changed\n", "before\nbefore\n", ""):
+            with self.assertRaises(ValueError):
+                apply_edits(text, diff, "test")
+        with self.assertRaises(ValueError):
+            apply_edits("before\n", "", "test")
+
+    def test_configure_twice(self):
+        runtime = GAME / "psxrecomp/runtime/src"
+        files = [runtime / path.stem for path in (HERE / "runtime").glob("*.diff")]
+        original = [p.read_bytes() for p in files]
+        catalog = prepare(runtime, self.folder)
+        self.assertTrue((catalog / "packages" / PACKAGE / "manifest.toml").is_file())
+
+        def outputs():
+            return {
+                p: (p.stat().st_mtime_ns, digest(p.read_bytes()))
+                for p in self.folder.rglob("*")
+                if p.is_file()
+            }
+
+        before = outputs()
+        self.assertEqual(prepare(runtime, self.folder), catalog)
+        self.assertEqual(outputs(), before)
+        self.assertEqual([p.read_bytes() for p in files], original)
+
+    def test_activation_and_clock(self):
+        tmp_path = self.folder
+        cc = shutil.which("clang") or shutil.which("cc")
+        if not cc:
+            self.skipTest("A C11 compiler is required")
+        (tmp_path / "psx_video_timing.h").write_text(
+            "#define PSX_BOARD_CPU_HZ 33868800u\n#define PSX_VBLANK_CYCLES_PAL 680823u\n",
+            encoding="utf-8",
+        )
+        (tmp_path / "mod_plugins.h").write_text(
+            """
+    #include <stdint.h>
+    #define PSX_MOD_CONSTRUCTOR(name) void name(void)
+    int psx_mod_register_activation_plugin(const char*,void (*)(void));
+    int psx_mod_current_option_value(const char*,char*,uint32_t);
+    """,
+            encoding="utf8",
+        )
+        (tmp_path / "psx_cycles.h").write_text(
+            """
+    extern int g_psx_gcs_batch;
+    void psx_guest_cycle_scale_set(uint32_t);
+    uint32_t psx_guest_cycle_scale_config(void);
+    int psx_guest_cycle_scale_ram_gate_add(uint32_t,uint32_t,uint32_t,uint32_t);
+    void psx_guest_cycle_scale_ram_gate_clear(void);
+    """,
+            encoding="utf8",
+        )
+        exe = tmp_path / "hfr.exe"
+        subprocess.run(
+            [
+                cc,
+                "-std=c11",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-I",
+                tmp_path,
+                "-I",
+                HFR,
+                HFR.parent / "mmv3_hfr.c",
+                HERE / "test_plugin.c",
+                "-o",
+                exe,
+            ],
+            check=True,
+            cwd=tmp_path,
+        )
+        subprocess.run([exe], cwd=tmp_path, check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -38,6 +38,8 @@ if(NOT IS_DIRECTORY "${PSX_PRELOADED_MODS}")
     set(PSX_PRELOADED_MODS "NONE")
 endif()
 
+include("${CMAKE_CURRENT_SOURCE_DIR}/tools/hfr/HighFrameRate.cmake")
+
 # Micro Machines V3 takes 2 pads directly and up to 8 on two multitaps.
 set(MMV3_MAX_PLAYERS 8 CACHE STRING
     "Players the runtime can host (2 = two pads, 5 = one multitap, 8 = two)")
@@ -82,6 +84,7 @@ target_compile_definitions(psx-runtime PRIVATE
 # Ladder core (race -> track and AI speed lookups, random race order): hidden mmv3.ladder (mmv3_ladder.c).
 target_sources(psx-runtime PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_widescreen.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_hfr.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_netplay.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_challenge.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_zoom.c"

@@ -194,6 +194,9 @@ not tested it with this game's kits: reports are welcome.
   the sides: the floor and the ground patches are widened, not stretched. Menus, the pre-race
   screen and the Prize Car stay 4:3, and animated side shutters close and open over the picture
   when a race starts and ends.
+- **[High Frame Rate](tools/hfr/README.md)** (mod `mmv3.high-frame-rate`, off by default,
+  experimental). Fix the restaurant tracks, enable full PAL race and input rates for up to
+  eight local players or add OpenGL interpolation in races and menus. Offline only.
 - **More cars in Challenge** (mod `mmv3.challenge`, off by default). Single-player Challenge
   races start with up to 8 cars instead of 5: the four original opponents plus the characters
   not already racing, all different. Results, lives and game over work as usual.
@@ -305,7 +308,7 @@ carries the same fixes, except the CD-ROM seek time (#1071).
 |---|---|
 | `game.toml`, `game_options.toml` | Title configuration: disc, recompiler, runtime, widescreen, controller, netplay |
 | `seeds/`, `aot/overlays.json` | Function seeds and the ahead-of-time overlay profile |
-| `mods/plugins/` | Game plugins: `mmv3_widescreen.c`, `mmv3_challenge.c`, `mmv3_zoom.c`, `mmv3_stages.c`, `mmv3_cup.c`, `mmv3_ladder.c` (track and AI speed lookups shared by stages and cup), `mmv3_netplay.c` |
+| `mods/plugins/` | Game plugins: `mmv3_widescreen.c`, `mmv3_hfr.c`, `mmv3_challenge.c`, `mmv3_zoom.c`, `mmv3_stages.c`, `mmv3_cup.c`, `mmv3_ladder.c` (track and AI speed lookups shared by stages and cup), `mmv3_netplay.c` |
 | `mods/preloaded/packages/` | Mod packages shown in the launcher (`mmv3.widescreen`, `mmv3.challenge`, `mmv3.zoom`, `mmv3.stages`, `mmv3.cup`, and the hidden `mmv3.ladder` they require) |
 | `symbols.toml`, `psx_symbols.h` | Progressive symbol map |
 | `packaging/` | Release recipe and Linux desktop entry |

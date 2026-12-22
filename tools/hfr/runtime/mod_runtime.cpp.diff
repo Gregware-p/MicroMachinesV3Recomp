@@ -1,0 +1,107 @@
+--- a/mod_runtime.cpp
++++ b/mod_runtime.cpp
+@@ -1,4 +1,5 @@
++#include "mmv3_hfr.h"
+ #include "psx_path_utf8.h"
+ #include "mod_runtime.h"
+ #include "mod_command_registry.h"
+ #include "host_launch_timing.h"
+@@ -578,9 +579,14 @@
+  * named boolean sibling being true makes this option inert. Both the launcher
+  * (greys the control) and psx_mod_option_value (returns the default instead of
+  * a stale value) go through this, so the UI and the plugins can never disagree
+  * about whether a control counts. */
++#include "mmv3_hfr_ui.inc"
++
+ bool option_is_disabled(const ModPackage& package, const ModOption& option) {
++    if (package.id == MMV3_HFR_PACKAGE)
++        return !hfr_selected(state().manager) ||
++            (option.id != "mode" && hfr_value("mode") != "smooth");
+     if (option.disabled_by.empty()) return false;
+     for (const ModOption& other : package.options) {
+         if (other.feature_id != option.feature_id ||
+             other.id != option.disabled_by)
+@@ -1312,8 +1318,9 @@
+ int mutate(Callback callback);
+
+ bool title_lobby_feature(const std::string& package, const std::string& feature) {
+     const auto* profile = psx_mod_netplay_profile();
++    if (netplay_lobby_view && package == MMV3_HFR_PACKAGE) return false;
+     return !netplay_lobby_view || !profile || !profile->loading_plugin_id ||
+         psx_mod_netplay_loading_feature(package.c_str(), feature.c_str());
+ }
+
+@@ -1385,8 +1392,10 @@
+         copy_text(out->author_links[i].url, sizeof(out->author_links[i].url),
+                   package->author_links[(size_t)i].url);
+     }
+     copy_text(out->description, sizeof(out->description), feature->description);
++    if (package->id == MMV3_HFR_PACKAGE)
++        copy_text(out->description, sizeof(out->description), hfr_description());
+     copy_text(out->source_name, sizeof(out->source_name), package->source_name);
+     copy_text(out->source_url, sizeof(out->source_url), package->source_url);
+     copy_text(out->group, sizeof(out->group), feature->group);
+     out->hidden = feature->hidden ? 1 : 0;
+@@ -2399,8 +2408,12 @@
+     for (int i = 0; i < caps.mod_count; ++i) {
+         const PsxLobbyModPkg& pkg = caps.mods[i];
+         if (!pkg.id[0]) continue;
+         std::string err;
++        if (!std::strcmp(pkg.id, MMV3_HFR_PACKAGE)) {
++            if (error) *error = "High Frame Rate is offline only. Ask the host to remove it.";
++            return false;
++        }
+         if (pkg.ver[0] && !manager.select_version(pkg.id, pkg.ver, &err)) {
+             if (error) *error = err.empty()
+                 ? (std::string(pkg.id) + " " + pkg.ver + " is not installed")
+                 : err;
+@@ -2877,8 +2890,12 @@
+         HostLaunchTimingScope resolve_timing(HOST_LAUNCH_RESOLVE);
+         plan = resolve_with_disc_files(s.manager, s);
+         if (plan.ok) resolve_timing.success();
+     }
++    if (!save_selection && hfr_selected(s.manager)) {
++        if (error) *error = "High Frame Rate is disabled during netplay.";
++        return false;
++    }
+     const bool ok = install_plan(s, std::move(plan), save_selection,
+                                  !save_selection, error, &inputs);
+     if (ok) timing.success();
+     return ok;
+@@ -2948,8 +2965,9 @@
+         s.disc_path = disc_path;
+         s.disc_sha256 = std::move(digest);
+     }
+     auto manager = title_loading ? title_loading_selection(s.manager) : s.manager;
++    if (!hfr_exclude_from_match(manager, error)) return {};
+     if (title_loading && !prepare_resources(disc_path, error, true, &manager)) return {};
+     ModResolution plan = resolve_with_disc_files(manager, s);
+     if (!plan.ok || !netplay_resources_verified(plan)) return {};
+     return plan.fingerprint;
+@@ -3017,8 +3035,13 @@
+     }
+     ModPackageManager prior_manager = s.manager;
+     const std::string prior_fp = session_plan_fp();
+     session_plan_fp().clear();
++    if (!hfr_exclude_from_match(s.manager, error)) {
++        s.manager = std::move(prior_manager);
++        session_plan_fp() = prior_fp;
++        return false;
++    }
+     // Resource preparation and immutable-byte verification are shared with
+     // online sessions. No host selection or generated paths are saved offline.
+     if (!mod_runtime_commit(disc_path, error, false)) {
+         s.manager = std::move(prior_manager);
+@@ -3199,8 +3222,12 @@
+             return false;
+         }
+         scope = fingerprint;
+     }
++    if (mmv3_hfr.mode != MMV3_HFR_OFF) {
++        const char* timing = mmv3_hfr.mode == MMV3_HFR_RESTAURANT ? "restaurant" : "all";
++        scope = sha256_text(std::string("mmv3.high-frame-rate/v1/") + timing + "/" + scope);
++    }
+     if (g_psx_mod_immediate_live) {
+         std::string identity = "psxrecomp/fixed-immediates/v1\n" + scope + "\n";
+         for (uint32_t group = 0; group < PSX_MOD_IMMEDIATE_GROUPS; ++group)
+             identity += std::to_string(psx_mod_immediate_select(group)) + ",";
