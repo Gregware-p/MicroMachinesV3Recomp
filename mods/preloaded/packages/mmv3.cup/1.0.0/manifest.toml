@@ -1,0 +1,58 @@
+format_version = 11
+id = "mmv3.cup"
+version = "1.0.0"
+name = "Micro Machines V3 Golden Grommet Cup"
+author = "MicroMachinesV3_Recomp"
+description = "Every single-player Challenge group is raced as a cup: points for every place, no lives lost, the game's standings screen after each race, and the group is won by finishing first on points. Offline play only. Experimental."
+license = "PolyForm-Noncommercial-1.0.0"
+resolver = "declarative"
+
+[[target]]
+game_id = "SLES-00016"
+
+[[feature]]
+id = "cup"
+name = "Golden Grommet cup"
+description = "Challenge groups become cups: 10, 8, 6, 5, 4, 3, 2 and 1 points by place, standings after each race, first on points wins the group."
+group = "Gameplay"
+channel = "experimental"
+default_enabled = false
+
+[[option]]
+feature = "cup"
+id = "order"
+label = "Race order in a group"
+type = "choice"
+default = "original"
+
+[[option.choice]]
+value = "original"
+label = "Original"
+
+[[option.choice]]
+value = "random"
+label = "Random (new order for every cup)"
+
+[[option]]
+feature = "cup"
+id = "tracks"
+label = "Tracks in a cup"
+type = "choice"
+default = "group"
+
+[[option.choice]]
+value = "group"
+label = "The group's tracks"
+
+[[option.choice]]
+value = "all"
+label = "Any Challenge track (random)"
+
+[[requirement]]
+feature = "cup"
+package = "mmv3.ladder"
+requires_feature = "core"
+
+[[plugin]]
+feature = "cup"
+id = "mmv3.cup"

@@ -41,6 +41,10 @@ endif()
 # Micro Machines V3 takes 2 pads directly and up to 8 on two multitaps.
 set(MMV3_MAX_PLAYERS 8 CACHE STRING
     "Players the runtime can host (2 = two pads, 5 = one multitap, 8 = two)")
+if(MMV3_MAX_PLAYERS LESS 8)
+    message(STATUS "MMV3_MAX_PLAYERS limits this build to ${MMV3_MAX_PLAYERS} players. "
+                   "Reconfigure with -DMMV3_MAX_PLAYERS=8 for two multitaps.")
+endif()
 psxrecomp_add_game_runtime(psx-runtime
     PRELOADED_MODS_DIR "${PSX_PRELOADED_MODS}"
     ENABLE_NETPLAY_IF_PRESENT
@@ -62,12 +66,9 @@ psxrecomp_add_game_runtime(psx-runtime
     CODEGEN_SETUP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/codegen_setup.c"
 )
 
-if(WIN32 AND MMV3_MAX_PLAYERS GREATER 4)
-    option(MMV3_WINDOWS_RAW_MULTITAP "Use SDL3 Raw Input for more than four Xbox pads" ON)
-    if(MMV3_WINDOWS_RAW_MULTITAP)
-        target_compile_definitions(psx-runtime PRIVATE PSX_WINDOWS_RAW_MULTITAP=1)
-    endif()
-endif()
+# Physical key immediately to the left of Return on a Swiss keyboard.
+target_compile_definitions(psx-runtime PRIVATE
+    PSX_HD_TEXTURE_TOGGLE_SCANCODE=SDL_SCANCODE_RIGHTBRACKET)
 
 # Stage runtime configs next to the exe for direct build/ launches. Only copy
 # files that exist — never fail POST_BUILD when game_options.toml is absent.
@@ -77,12 +78,16 @@ endif()
 # Up to 8 cars in single-player Challenge: mmv3.challenge (mmv3_challenge.c).
 # Race camera zoom (Close / Normal / Far, Select in a race): mmv3.zoom (mmv3_zoom.c).
 # Hidden stages (SECRET 1-3 Challenge groups after ROCK HARD): mmv3.stages (mmv3_stages.c).
+# Golden Grommet cup (Challenge groups as points cups): mmv3.cup (mmv3_cup.c).
+# Ladder core (race -> track and AI speed lookups, random race order): hidden mmv3.ladder (mmv3_ladder.c).
 target_sources(psx-runtime PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_widescreen.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_netplay.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_challenge.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_zoom.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_stages.c")
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_stages.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_ladder.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_cup.c")
 
 foreach(_PSX_RUNTIME_CONFIG game.toml game_options.toml)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_PSX_RUNTIME_CONFIG}")

@@ -1,4 +1,4 @@
-psxrecomp=804fb86a (804fb86acf4fef43e920d8eec4a1f85a6076398c) Gregware-p/psxrecomp mmv3-integration
-recomp-ui=eee5eab3 (eee5eab3058eab92bdce1bae5bb83d5963da2e15) Gregware-p/recomp-ui mmv3-integration
+psxrecomp=1feaca6e (1feaca6e58801345a30d548381dae46d94783c20) Gregware-p/psxrecomp mmv3-integration
+recomp-ui=73679db5 (73679db509dbffaeb9c95401789da8adf9ce4b32) Gregware-p/recomp-ui mmv3-integration
 recomp-net=c28e239 (c28e2391e2f2cb639c08b2ff24bb030248b8cd4f)
 retcomm-rbengine=28a2a47 (28a2a472986a7d692d0378a22e756b0936413507)

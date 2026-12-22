@@ -31,7 +31,7 @@ python -Bu psxrecomp/psxrecomp_cli.py generate --config game.toml --project-root
 if errorlevel 1 goto failed
 python -Bu psxrecomp/psxrecomp_cli.py rebuild --config game.toml --project-root . --build-dir build --no-toolchain-download --no-pgo ^
     --cmake-extra=-DCMAKE_BUILD_TYPE=Release --cmake-extra=-DPSX_BUILD_MODE=release --cmake-extra=-DPSX_DEBUG_TOOLS=OFF ^
-    --cmake-extra=-DMMV3_MAX_PLAYERS=8 --cmake-extra=-DMMV3_WINDOWS_RAW_MULTITAP=ON --cmake-extra=-DPSX_SDL_BACKEND=SDL3 ^
+    --cmake-extra=-DMMV3_MAX_PLAYERS=8 --cmake-extra=-DPSX_WINDOWS_RAW_MULTITAP=ON --cmake-extra=-DPSX_SDL_BACKEND=SDL3 ^
     --cmake-extra=-DPSXRECOMP_BIOS_STEMS=OpenBIOS --cmake-extra=-DCMAKE_EXPORT_COMPILE_COMMANDS=ON "--cmake-extra=-DZLIB_ROOT=%tc%/deps"
 if errorlevel 1 goto failed
 popd

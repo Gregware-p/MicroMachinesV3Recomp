@@ -1,0 +1,24 @@
+format_version = 11
+id = "mmv3.ladder"
+version = "1.0.0"
+name = "Micro Machines V3 Ladder Core"
+author = "MicroMachinesV3_Recomp"
+description = "Internal core shared by the hidden stages and the cup: the single-player Challenge race to track lookup and the AI speed lookup, plus the random race order of the cup. Activated by the features that need it. Offline play only."
+license = "PolyForm-Noncommercial-1.0.0"
+resolver = "declarative"
+
+[[target]]
+game_id = "SLES-00016"
+
+[[feature]]
+id = "core"
+name = "Ladder core"
+description = "Shared Challenge ladder lookups for hidden stages and the cup. Not meant to be switched on by hand."
+group = "Gameplay"
+channel = "experimental"
+default_enabled = false
+hidden = true
+
+[[plugin]]
+feature = "core"
+id = "mmv3.ladder"

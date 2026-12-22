@@ -27,7 +27,7 @@
 - [Features](#features) and [status](#status)
 - For developers: [building from source](#building-from-source), [framework](#framework),
   [repository layout](#repository-layout)
-- [Credits](#credits) and [legal](#legal)
+- [Credits](#credits), [license](#license) and [legal](#legal)
 
 ## Play in four steps
 
@@ -107,8 +107,13 @@ brew install cmake ninja
 - **Hidden stages**: launcher → **Mods** → turn on *Hidden stages*. Once ROCK HARD is won, the
   Challenge group list shows SECRET 1, SECRET 2 and SECRET 3; **Select** on that list switches
   back to the first three groups.
+- **Golden Grommet cup**: launcher → **Mods** → turn on *Golden Grommet cup*. Every Challenge
+  group is then raced as a points cup, with the standings after each race.
 - **Resolution, filtering, controllers**: launcher → **Settings**. Tick *Skip launcher on
   boot* to go straight into the game next time.
+- **3 to 8 controllers**: launcher → **Settings** → **General** → **Input** → turn on *Multitap*
+  (leave *Multitap analog* off), then give each player a controller. In the game's MULTI PLAYER
+  and TEAMS menus, move to the ► arrow and press Cross to add cars, then choose OK.
 - **Your saves** live in the `saves` folder next to the game (`card1.mcd`, `card2.mcd`).
 - **The first minutes are a little slower**: menus and each new circuit are compiled in the
   background the first time you see them, then cached.
@@ -147,6 +152,30 @@ and Python) once and keeps it for later starts.
 the step where it stops, and the last lines shown by the setup.
 </details>
 
+<details>
+<summary><b>"4 CONTROLLERS ARE REQUIRED" blinks on a dark menu</b></summary>
+
+This is the game's own message: it counts the controllers it can see and there are not enough
+for this menu. Turn on *Multitap*, give each player a controller in the launcher's settings, or
+press Triangle to go back.
+</details>
+
+<details>
+<summary><b>Windows only sees four Xbox controllers</b></summary>
+
+Windows' usual Xbox controller interface (XInput) stops at four. Start the game from a Command
+Prompt opened in its folder with these lines, which make SDL read each controller by itself:
+
+```bat
+set SDL_JOYSTICK_RAWINPUT=1
+set SDL_JOYSTICK_RAWINPUT_CORRELATE_XINPUT=0
+Micro_Machines_V3.exe
+```
+
+Vibration and triggers may behave differently in this mode, so it is not the default. We have
+not tested it with this game's kits: reports are welcome.
+</details>
+
 ## Screenshots
 
 | | |
@@ -179,6 +208,15 @@ the step where it stops, and the last lines shown by the setup.
   DIFFICULT in the group list (the list has room for 6 groups); Select switches between the two
   pages. Progress is kept in the existing save, in bits the game never uses, so saves stay
   compatible. TOAD RAGE is left out: its computer cars never finish a race.
+- **Golden Grommet cup** (mod `mmv3.cup`, off by default, experimental). Every single-player
+  Challenge group is raced as a points cup: 10, 8, 6, 5, 4, 3, 2 and 1 points by finishing place, and
+  no life is lost after a race. The game's own CURRENT STANDINGS screen, filled with the cup points,
+  follows each RACE RESULTS screen. After the last race, first on points wins the group (a tie goes to
+  the better place in that race); otherwise the Challenge is over and the game offers to race it
+  again. Option *Race order in a group*: *Random* draws a new track order for every cup (the AI
+  keeps each track's own difficulty). Option *Tracks in a cup*: *Any Challenge track* races each cup
+  on tracks drawn at random, all different, among the 29 tracks of the Challenge (the computer cars
+  keep the group's difficulty). Offline only.
 - **High resolution.** Internal resolution up to 4K and beyond, with the framework's other
   display options (supersampling, anti-aliasing, texture filtering, PGXP).
 - **No busy waiting.** The race engine's VSync wait loops are skipped instead of spun
@@ -238,21 +276,21 @@ Rendering is OpenGL on Metal.
 ## Framework
 
 The `psxrecomp` submodule points to
-[BenGlut/psxrecomp, branch `micro-machines-v3`](https://github.com/BenGlut/psxrecomp/tree/micro-machines-v3):
-upstream `master` plus these pull requests, still open upstream at the time of writing.
+[BenGlut/psxrecomp, branch `micro-machines-v3-next`](https://github.com/BenGlut/psxrecomp/tree/micro-machines-v3-next):
+upstream `master` (2026-12-20) plus these pull requests, still open upstream at the time of writing.
+Every pull request the previous framework branch carried has since been merged upstream.
 
 | Pull request | What it does for this game |
 |---|---|
-| [#1126](https://github.com/RetroPortingToolKit/psxrecomp/pull/1126) | Sizes PS-X EXE images by `t_size`, so the overlays can be compiled ahead of time |
-| [#1115](https://github.com/RetroPortingToolKit/psxrecomp/pull/1115) | Keeps a branch and its delay slot together at the text-floor split (German race engine) |
-| [#1123](https://github.com/RetroPortingToolKit/psxrecomp/pull/1123) | Animated widescreen side shutters and a fixed 4:3 frame for menus |
-| [#1074](https://github.com/RetroPortingToolKit/psxrecomp/pull/1074) | Widescreen culling through `sxy_read_sites` |
-| [#1122](https://github.com/RetroPortingToolKit/psxrecomp/pull/1122) | Skips audited VSync(-1) poll waits |
-| [#1117](https://github.com/RetroPortingToolKit/psxrecomp/pull/1117) | Re-pins OpenBIOS with the save-file fix, so the game's saves show up |
-| [#1070](https://github.com/RetroPortingToolKit/psxrecomp/pull/1070) | CD-ROM command latency |
-| [#1071](https://github.com/RetroPortingToolKit/psxrecomp/pull/1071) | CD-ROM seek time before a read |
+| [#1146](https://github.com/RetroPortingToolKit/psxrecomp/pull/1146) | Keeps controller settings for all eight player slots (by Gregware-p) |
+| [#1147](https://github.com/RetroPortingToolKit/psxrecomp/pull/1147) | Windows: Raw Input for more than four controllers (by Gregware-p) |
+| [#1148](https://github.com/RetroPortingToolKit/psxrecomp/pull/1148) | Keeps consecutive multitap polls in full mode (by Gregware-p) |
+| Portable toolchain fallback | Linux/macOS: uses the portable toolchain when native build tools are missing (by Taktloss; not yet proposed upstream) |
 
-The submodule moves back to upstream once these are merged.
+`recomp-ui` follows upstream `master`. This framework needs its shared save-state browser
+(and gains the base display-aspect setting), so both submodules move together.
+Upstream now also pulls shared cores as nested submodules: clone with `--recursive`, or run
+`git submodule update --init --recursive`.
 
 **Release kits** are built from the `release` branch, whose submodule points to
 [BenGlut/psxrecomp, branch `micro-machines-v3-kit`](https://github.com/BenGlut/psxrecomp/tree/micro-machines-v3-kit).
@@ -267,8 +305,8 @@ carries the same fixes, except the CD-ROM seek time (#1071).
 |---|---|
 | `game.toml`, `game_options.toml` | Title configuration: disc, recompiler, runtime, widescreen, controller, netplay |
 | `seeds/`, `aot/overlays.json` | Function seeds and the ahead-of-time overlay profile |
-| `mods/plugins/` | Game plugins: `mmv3_widescreen.c`, `mmv3_challenge.c`, `mmv3_zoom.c`, `mmv3_stages.c`, `mmv3_netplay.c` |
-| `mods/preloaded/packages/` | Mod packages shown in the launcher (`mmv3.widescreen`, `mmv3.challenge`, `mmv3.zoom`, `mmv3.stages`) |
+| `mods/plugins/` | Game plugins: `mmv3_widescreen.c`, `mmv3_challenge.c`, `mmv3_zoom.c`, `mmv3_stages.c`, `mmv3_cup.c`, `mmv3_ladder.c` (track and AI speed lookups shared by stages and cup), `mmv3_netplay.c` |
+| `mods/preloaded/packages/` | Mod packages shown in the launcher (`mmv3.widescreen`, `mmv3.challenge`, `mmv3.zoom`, `mmv3.stages`, `mmv3.cup`, and the hidden `mmv3.ladder` they require) |
 | `symbols.toml`, `psx_symbols.h` | Progressive symbol map |
 | `packaging/` | Release recipe and Linux desktop entry |
 | `scripts/`, `tools/` | Helper scripts |
@@ -281,6 +319,13 @@ carries the same fixes, except the CD-ROM seek time (#1071).
 `symbols.toml` → `python3 tools/sync_symbols.py` → `psx_symbols.h` (`PSX_FN_*`).
 See `psxrecomp/docs/SYMBOLS.md`.
 
+## Asset tools
+
+[`tools/assets/`](tools/assets/README.md) holds standard-library Python tools that read your own disc and
+export the game's assets: textures (PNG), cars, track props and whole track scenes (textured OBJ),
+front-end screens and models, FMV (MP4, with ffmpeg), music, speech and sound effects (WAV, MIDI).
+They contain no game data, and their output stays on your machine.
+
 ## Credits
 
 - The original game: Codemasters, 1997.
@@ -289,6 +334,15 @@ See `psxrecomp/docs/SYMBOLS.md`.
   RetroPortingToolKit.
 - The bundled BIOS: OpenBIOS (MIT), from the [PCSX-Redux](https://github.com/grumpycoders/pcsx-redux) project.
 - Sister project: [Micro Maniacs Recompiled](https://github.com/BenGlut/MicroManRecomp).
+
+## License
+
+The code in this repository is licensed under the
+[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)
+(see [LICENSE](LICENSE)), the same license as the [psxrecomp](https://github.com/RetroPortingToolKit/psxrecomp)
+framework it builds on. You may use, modify and share it for any noncommercial purpose; selling it
+or using it commercially is not allowed. The license covers only the code written for this project:
+it grants no rights to the original game, its assets or its trademarks.
 
 ## Legal
 

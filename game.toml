@@ -80,7 +80,7 @@ slti_sites = ["0x800312B8", "0x80031208", "0x80031260", "0x8003140C", "0x800313F
 bltz_sites = ["0x800312CC", "0x8003121C", "0x80031274", "0x80031420", "0x80031410"]
 
 [controller]
-multitap = true
+multitap = false
 multitap_analog = false
 default_mode = "digital"
 
