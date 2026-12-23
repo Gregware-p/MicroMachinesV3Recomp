@@ -23,6 +23,12 @@ Try 100 for 60/75 Hz, 150 for 120/144 Hz, 200 for 165/180 Hz or 250 for
 loading and held poses limit what you see. Interpolation may add latency or
 leave artifacts around fast-moving edges. Confetti retains its original timing.
 
+With High Frame Rate enabled on OpenGL, press **F** to show measured host
+presents per second (including intermediate frames), the game clock in Hz
+and the speed ratio. Present counts completed swaps, including repeats.
+It does not measure unique images or the monitor refresh rate. Disabled
+sessions and netplay keep the original readout.
+
 Save states use separate groups for original timing, the restaurant fix and
 full-rate races. Both full-rate modes share a group. Netplay omits the mod
 before constructing the session plan and preserves your offline selection.

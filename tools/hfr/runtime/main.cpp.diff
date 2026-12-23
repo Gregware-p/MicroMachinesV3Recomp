@@ -36,7 +36,46 @@
              const SDL_Keymod mod = ev.key.mod;
              const SDL_Keycode key = ev.key.key;
              const SDL_Scancode scancode = ev.key.scancode;
-@@ -15997,8 +16014,9 @@
+@@ -11377,8 +11394,9 @@
+                 display_fps = g_frame_interpolation_fps > 0
+                     ? (double)g_frame_interpolation_fps
+                     : g_host_refresh_hz;
+             }
++            PsxPresentCadence cadence{};
+             if (!g_headless && sdl_window) {
+                 char title[256];
+                 if (display_fps > 0.0) {
+                     snprintf(title, sizeof(title),
+@@ -11388,9 +11406,8 @@
+                     snprintf(title, sizeof(title), "%s  [Game %.0f fps %.2fx]",
+                              s_fps_base_title.c_str(), fps, speed);
+                 }
+                 {
+-                    PsxPresentCadence cadence{};
+                     psx_video_telemetry_cadence(1000, 0, &cadence);
+                     const double sfps = cadence.fps;
+                     const unsigned hitch = cadence.hitches, worst = cadence.max_us / 1000;
+                     size_t l = strlen(title);
+@@ -11400,9 +11417,17 @@
+                 SDL_SetWindowTitle(sdl_window, title);
+             }
+             if (!g_headless) {
+                 char osd[96];
+-                if (display_fps > 0.0) {
++                if (mmv3_hfr.mode != MMV3_HFR_OFF && g_gl_active) {
++                    // Include completed intermediate presents, even when the
++                    // renderer cannot sustain the requested multiple.
++                    char rate[24] = "--";
++                    if (cadence.valid && cadence.count)
++                        snprintf(rate, sizeof(rate), "%.1f", cadence.fps);
++                    snprintf(osd, sizeof(osd), "Present %s FPS | Game %.1fHz %.2fx",
++                             rate, fps, speed);
++                } else if (display_fps > 0.0) {
+                     snprintf(osd, sizeof(osd),
+                              "Game %.0f FPS  %.2fx | Display %.0f FPS",
+                              fps, speed, display_fps);
+                 } else {
+@@ -15997,8 +16022,9 @@
              for (int i = 0; i < feature_count; ++i) {
                  RecompLauncherCModFeature feature{};
                  if (!mods->feature_get(mods->ctx, i, &feature) || !feature.enabled)
@@ -46,7 +85,7 @@
                   * of the published plan. */
                  if (PSXRecompV4::mod_runtime_feature_host_only(feature.package_id,
                                                                 feature.id))
-@@ -19139,10 +19157,10 @@
+@@ -19139,10 +19165,10 @@
          gi->valid_base_aspect = valid_base_aspect;
          gi->base_aspect_hint = "Enter W:H from 1:2 to 4:1, with up to four digits per number.";
  #endif
@@ -59,7 +98,7 @@
              };
          gi->renderer_labels = kPsxRendererLabels;
          gi->num_renderers = vulkan_offered_b ? 3 : 2;
-@@ -23084,9 +23102,19 @@
+@@ -23084,9 +23110,19 @@
          // must not change guest-visible culling independently on one peer.
          g_picture = netplay ? kOriginalAspect : g_preferred_base;
          g_vertical_trim = 0;
@@ -79,7 +118,7 @@
          if (!psx_mod_feature_active(PSX_RUN_ID, "recording") || netplay) {
              std::fprintf(stderr, "psxrecomp: speedrun requires local recording.\n");
              return false;
-@@ -23557,8 +23585,14 @@
+@@ -23557,8 +23593,14 @@
                                    "(redraw|reprojection)\n", e);
      }
      if (const char* e = std::getenv("PSX_RENDER_THREAD_FRAMES"))

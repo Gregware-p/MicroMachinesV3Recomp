@@ -160,6 +160,29 @@ endforeach()
         self.assertIn('#include "interrupts.c"', wrapper)
         self.assertTrue((generated / "interrupts.c").is_file())
 
+    def test_osd_slots(self):
+        cc = shutil.which("clang") or shutil.which("cc")
+        if not cc:
+            self.skipTest("A C11 compiler is required")
+        exe = self.folder / "osd.exe"
+        subprocess.run(
+            [
+                cc,
+                "-std=c11",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-I",
+                HFR,
+                HERE / "test_osd.c",
+                "-o",
+                exe,
+            ],
+            check=True,
+            cwd=self.folder,
+        )
+        subprocess.run([exe], cwd=self.folder, check=True)
+
     def test_activation_and_clock(self):
         tmp_path = self.folder
         cc = shutil.which("clang") or shutil.which("cc")

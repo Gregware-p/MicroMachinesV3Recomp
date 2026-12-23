@@ -3,6 +3,7 @@
  * Aucun accès à la RAM du jeu ou aux manettes depuis ce fil. */
 #include "programmes.h"
 #include "horloge.inc"
+#include "osd.inc"
 
 typedef struct {
     int course;
@@ -475,6 +476,11 @@ static void hd_entre_images(int slot, int w, int h) {
         hd.horloge.prochain = 0;
         return;
     }
+    if (!hd_osd_lire_jeu(slot)) {
+        hd.historique = HD_RIEN;
+        hd.horloge.prochain = 0;
+        return;
+    }
     // Le slot sera réutilisé dès le retour au moteur. Garder une copie privée.
     GLuint a = hd.image[0], b = hd.image[1];
     glBindTexture(GL_TEXTURE_2D, b);
@@ -504,6 +510,7 @@ static void hd_entre_images(int slot, int w, int h) {
     }
     hd.pal = hd_slots[slot].pal;
     int collection = hd_memoriser_fond(p, scene, continu, w, h);
+    hd_osd_lire_composition(slot);
     if (scene != HD_PISTE) {
         if (hd.historique == HD_FOND && scene == HD_FICHES) {
             continu = 1;
@@ -562,6 +569,7 @@ static void hd_entre_images(int slot, int w, int h) {
         if (!hd_dessiner_phase(p, &paire, phase, scene, panneau)) {
             break;
         }
+        hd_osd_superposer(slot);
         glFlush();
         hd_afficher(slot, j, debut + (uint64_t)HD_PAS_NS * (j - 1) / hd.multiple);
     }
@@ -583,6 +591,7 @@ static void hd_fin_rouleau(int slot) {
         glDrawArrays(GL_TRIANGLES, 6 * hd.masques, 6 * (1 + p->lettres));
         glDisable(GL_BLEND);
         p_glUseProgram(0);
+        hd_osd_superposer(slot);
     }
 }
 
