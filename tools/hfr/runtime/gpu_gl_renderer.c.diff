@@ -13,11 +13,11 @@
 
 +#include "backdrop.inc"
 +static Mmv3Backdrop s_mmv3_map;
-+static uint64_t hd_page_numero;
++static uint64_t hd_page_number;
 +
  static void coh_record(int kind, int x0, int y0, int x1, int y1) {
 +    if (mmv3_hfr_interpolating() && s_hd_native_authority)
-+        mmv3_backdrop_event(&s_mmv3_map, hd_page_numero, kind, x0, y0, x1, y1);
++        mmv3_backdrop_event(&s_mmv3_map, hd_page_number, kind, x0, y0, x1, y1);
      if (PSX_HAS_DIAGNOSTIC_RINGS) {
          GlCohEvent *e = &s_coh_ring[s_coh_seq % GL_COH_RING_CAP];
          e->frame = (uint32_t)s_frame_count;
@@ -88,7 +88,7 @@
      s_hq_vn = 0;
  }
 
-+#include "apercu.inc"
++#include "preview.inc"
  static void flush_tex_batch_impl(void) {
      if (s_tb_n == 0) return;
      wide_stencil_ready();   /* before any of this batch's GL state */
@@ -98,7 +98,7 @@
      p_glBindBuffer(PSXGL_ARRAY_BUFFER, s_tex_vbo);
      p_glBufferData(PSXGL_ARRAY_BUFFER, (ptrdiff_t)(nverts * TEXV * sizeof(float)), s_tb, PSXGL_STREAM_DRAW);
 
-+    if (s_tb_hd_tex && hd_natif) hd_logo_hors_ecran(nverts,semi,dmode);
++    if (s_tb_hd_tex && hd_native_preview) hd_draw_logo_offscreen(nverts,semi,dmode);
      depth_apply_ex(dmode, 1);
      tex_batch_draw_passes(nverts, semi);
      depth_restore_ex(dmode, 1, nverts);
@@ -120,7 +120,7 @@
          uint32_t window = (uint32_t)(s_tw_mask_x | (s_tw_mask_y << 5) |
                                      (s_tw_off_x << 10) | (s_tw_off_y << 15));
 -        if (gpu_hd_textures_acquire_gl_draw(texpage, clut_x, clut_y, lim, window,
-+        if ((!hd_natif || hd_est_logo(xs,ys)) && gpu_hd_textures_acquire_gl_draw(texpage, clut_x, clut_y, lim, window,
++        if ((!hd_native_preview || hd_is_logo(xs,ys)) && gpu_hd_textures_acquire_gl_draw(texpage, clut_x, clut_y, lim, window,
                                          semi >= 0, &hd)) {
              hd_tex = hd_gl_texture(&hd);
              if (!hd_tex) hd.alpha_mode = 0;
@@ -134,17 +134,17 @@
 +    if (mmv3_hfr_interpolating() && s_prim_rect && s_hd_native_authority && !s_pc_valid && s_hr_scale > 1) {
 +        static Mmv3TitleRun title;
 +        if (xs[0] < xs[1])
-+            title.dy = hd_tex ? mmv3_title_offset(&title, hd_page_numero, xs[0], ys[0],
++            title.dy = hd_tex ? mmv3_title_offset(&title, hd_page_number, xs[0], ys[0],
 +                xs[1] - xs[0], ys[2] - ys[0], clut_x, clut_y, depth,
 +                base_x, base_y, lim, s_vram) : 0;
 +        if (hd_tex) title_dy = title.dy;
 +    }
-+    // Une autre ligne peut avoir chargé un glyphe avant le mouvement.
-+    // En garder une copie dès la première présentation du canevas au pilote.
++    // Another row may have loaded this glyph before motion began.
++    // Cache it when the canvas first reaches the graphics driver.
 +    if (mmv3_hfr.menus && hd_tex && hd.rgba && (hd.alpha_mode==2 || hd.alpha_mode==3) &&
 +        hd.source_width<=16 && (hd.source_height==12 || hd.source_height==18) &&
 +        (((clut_x==320 || clut_x==832) && (clut_y==1 || clut_y==2)) ||
-+         (clut_x==64 && clut_y>=295 && hd.source_height==18))) hd_canevas(&hd);
++         (clut_x==64 && clut_y>=295 && hd.source_height==18))) hd_cache_canvas(&hd);
 +    if (mmv3_hfr.menus && xs[0]<xs[1] && xs[0]==xs[2] && ys[0]==ys[1] && ys[2]>ys[0])
 +        hd_source_rect(xs[0],ys[0],xs[1]-xs[0],ys[2]-ys[0],clut_x,clut_y,
 +                       semi,title_dy,hd_tex ? &hd : NULL);
@@ -173,12 +173,12 @@
 +    if (mmv3_hfr_interpolating() && hd_tex && !s_hiw && s_hr_scale > 1 && !s_mask_set && !s_mask_check &&
 +        s_area_x1 == 0 && s_area_y1 == 0 && s_area_x2 == 639 && s_area_y2 == 511) {
 +        s_mmv3_map.source = 1;
-+        s_mmv3_map.hd_frame = hd_page_numero;
++        s_mmv3_map.hd_frame = hd_page_number;
 +    }
      gpu_hd_textures_release_image(&hd);
 +    if (mmv3_hfr_interpolating() && base_x == 960 && base_y == 0 && depth == 2 &&
 +        s_hd_native_authority && !s_hiw && s_hr_scale > 1 &&
-+        !s_mask_check && !s_mask_set && !hd_natif && mmv3_restore(&s_mmv3_map)) {
++        !s_mask_check && !s_mask_set && !hd_native_preview && mmv3_restore(&s_mmv3_map)) {
 +        /* The last pair of triangles has completed the expansion. The
 +         * disjoint source is still intact until the next map redraw. */
 +        const int S = s_hr_scale;
@@ -199,7 +199,7 @@
      }
  }
 
-+#include "plans.inc"
++#include "scenes.inc"
 +#include "sprites.inc"
  static void gpu_textured_rect(int x,int y,int w,int h,
                                int u0,int v0,int u1,int v1,
@@ -231,15 +231,15 @@
 +    const int snapshot = mmv3_hfr_interpolating() && s_hd_native_authority && !s_hiw && S > 1 &&
 +        !s_mask_check && !s_mask_set && mmv3_snapshot(&s_mmv3_map, sx, sy, dx, dy, w, h);
 +    if (snapshot) {
-+        hd_garder_reduction(sx,sy,w,h);
++        hd_capture_downscale(sx,sy,w,h);
 +        p_glBlitFramebuffer(0, 0, 640*S, 512*S, 0, 0, w*S, h*S,
 +                            GL_COLOR_BUFFER_BIT, GL_LINEAR);
-+        if (hd_natif && hd_logo_pret && hd_logo.w==190*S) {
++        if (hd_native_preview && hd_logo_ready && hd_logo.w==190*S) {
 +            p_glBindFramebuffer(PSXGL_READ_FRAMEBUFFER,hd_logo.fbo);
 +            p_glBlitFramebuffer(0,0,190*S,62*S,216*S,8*S,311*S,39*S,
 +                                GL_COLOR_BUFFER_BIT,GL_LINEAR);
 +        }
-+        hd_logo_pret=0;
++        hd_logo_ready=0;
 +    } else {
 +        p_glBlitFramebuffer(sx*S, sy*S, (sx+w)*S, (sy+h)*S,
 +                            0, 0, w*S, h*S,
@@ -255,8 +255,8 @@
      p_glActiveTexture(PSXGL_TEXTURE0);
 -    glBindTexture(GL_TEXTURE_2D, s_scratch_tex);
 +    int is_menu = mmv3_hfr_interpolating() && !sx && !sy && dx==640 && (dy==0 || dy==256) && w==320 && h==256;
-+    int native = is_menu && hd_natif && hd_carte_prete && s_mmv3_map.saved && hd_reduction.w==320*S;
-+    glBindTexture(GL_TEXTURE_2D,native ? hd_reduction.tex : s_scratch_tex);
++    int native = is_menu && hd_native_preview && hd_map_ready && s_mmv3_map.saved && hd_downscale.w==320*S;
++    glBindTexture(GL_TEXTURE_2D,native ? hd_downscale.tex : s_scratch_tex);
      p_glUniform1i(s_uBlitSrc, 0);
      p_glUniform1i(s_uBlitMaskset, s_mask_set);
      /* Scratch holds the source at its origin: texel = frag - dst*S. */
@@ -283,7 +283,7 @@
          s_gpu_dirty = 1;
      coh_record(GL_COH_COPY_SRC, sx, sy, sx + w - 1, sy + h - 1);
      coh_record(GL_COH_COPY,     dx, dy, dx + w - 1, dy + h - 1);
-+    if (is_menu) { hd_garder_fond(dx,dy,S); hd_ouvrir(dy); }
++    if (is_menu) { hd_capture_background(dx,dy,S); hd_begin_page(dy); }
 +    if (snapshot) { s_mmv3_map.saved = 1; }
  }
 
@@ -296,10 +296,10 @@
  static void glb_draw_flat_triangle(int x0,int y0,int x1,int y1,int x2,int y2,uint16_t col) {
 +    if (mmv3_hfr.menus) {
 +        if (x0==x2 && y0==y1 && x1>x0 && y2>=y0 && col==21504 &&
-+            (s_area_x1>=640 || (!s_area_x1 && hd_pages[s_area_y1>=256].scene==HD_FOND)))
++            (s_area_x1>=640 || (!s_area_x1 && hd_pages[s_area_y1>=256].scene==HD_BACKGROUND)))
 +            hd_rect(x0,y0,x1-x0,y2-y0,0,0,x1-x0,y2-y0,-1,col,0);
-+        if (col!=21504) hd_triangle(HD_PLAT,x0,y0,x1,y1,x2,y2);
-+        hd_face(HD_PLAT,x0,y0,x1,y1,x2,y2,0,0,0,0,0,0,0,0,0,col,col,col);
++        if (col!=21504) hd_triangle(HD_FLAT,x0,y0,x1,y1,x2,y2);
++        hd_record_face(HD_FLAT,x0,y0,x1,y1,x2,y2,0,0,0,0,0,0,0,0,0,col,col,col);
 +    }
      if (cpu_raster_required()) {
          int faithful = native_draw_begin();
@@ -312,7 +312,7 @@
  static void glb_draw_gouraud_triangle(int x0,int y0,uint16_t c0,int x1,int y1,uint16_t c1,int x2,int y2,uint16_t c2) {
 +    if (mmv3_hfr.menus) {
 +        hd_triangle(HD_GOURAUD,x0,y0,x1,y1,x2,y2);
-+        hd_face(HD_GOURAUD,x0,y0,x1,y1,x2,y2,0,0,0,0,0,0,0,0,0,c0,c1,c2);
++        hd_record_face(HD_GOURAUD,x0,y0,x1,y1,x2,y2,0,0,0,0,0,0,0,0,0,c0,c1,c2);
 +    }
      if (cpu_raster_required()) {
          int faithful = native_draw_begin();
@@ -326,8 +326,8 @@
 +    if (mmv3_hfr.menus) {
 +        if (cx==896 && cy==256 && x0==x2 && y0==y1 && x1-x0==95 && y2-y0==127)
 +            hd_rect(x0,y0,95,127,u0,v0,u1,v2,cx,cy,tp);
-+        uint32_t teinte=s_mod_raw ? 0x808080 : s_mod_r|(s_mod_g<<8)|(s_mod_b<<16);
-+        hd_face(HD_TEXTURE,x0,y0,x1,y1,x2,y2,cx,cy,tp,u0,v0,u1,v1,u2,v2,teinte,teinte,teinte);
++        uint32_t tint=s_mod_raw ? 0x808080 : s_mod_r|(s_mod_g<<8)|(s_mod_b<<16);
++        hd_record_face(HD_TEXTURE,x0,y0,x1,y1,x2,y2,cx,cy,tp,u0,v0,u1,v1,u2,v2,tint,tint,tint);
 +    }
      if (native_required && !s_hd_native_authority)
          sw_draw_textured_triangle(x0,y0,u0,v0,x1,y1,u1,v1,x2,y2,u2,v2,cx,cy,tp);
@@ -350,7 +350,7 @@
      const int native_required = cpu_raster_required();
 +    if (mmv3_hfr.menus) {
 +        if (cx==64) hd_triangle(HD_TEXTURE,x0,y0,x1,y1,x2,y2);
-+        hd_face(HD_TEXTURE,x0,y0,x1,y1,x2,y2,cx,cy,tp,u0,v0,u1,v1,u2,v2,c0,c1,c2);
++        hd_record_face(HD_TEXTURE,x0,y0,x1,y1,x2,y2,cx,cy,tp,u0,v0,u1,v1,u2,v2,c0,c1,c2);
 +    }
      if (native_required && !s_hd_native_authority)
          sw_draw_shaded_textured_triangle(x0,y0,u0,v0,c0,x1,y1,u1,v1,c1,x2,y2,u2,v2,c2,cx,cy,tp,raw);
@@ -363,7 +363,7 @@
      if (!s_raster_ok) return;
 +    if (mmv3_hfr.menus) {
 +        if (s_semi_en && !s_semi_mode && !c && x==s_area_x1 && y==s_area_y1 &&
-+            w==320 && h==256) hd_voile(&hd_pages[s_area_y1>=256]);
++            w==320 && h==256) hd_dim_scene(&hd_pages[s_area_y1>=256]);
 +    }
      gpu_flat_rect(x,y,w,h,c, s_semi_en?s_semi_mode:-1);
  }
@@ -386,10 +386,10 @@
      gl_renderer_clear_hd_texture_cache();
      pass_resources_release();
 +    if (mmv3_hfr_interpolating()) {
-+        hd_reinitialiser_plans();
-+        if (s_ctx) hd_fin_apercu();
-+        free(hd_plans);
-+        hd_plans = NULL;
++        hd_reset_scenes();
++        if (s_ctx) hd_close_preview();
++        free(hd_scene_slots);
++        hd_scene_slots = NULL;
 +    }
      if (s_ctx) {
          for (unsigned i = 1; i < 65536u; ++i)
@@ -401,8 +401,8 @@
      GL_RT_SYNC("restage_vram_after_savestate");
      gpu_hd_textures_restage();
 +    if (mmv3_hfr_interpolating()) {
-+        hd_reinitialiser_plans();
-+        hd_reprendre_textures();
++        hd_reset_scenes();
++        hd_restore_textures();
 +    }
      if (!s_raster_ok || !s_vram) return;
      /* Belt-and-suspenders after boot_state VRAM apply: force CPU mirror → FBO
@@ -413,7 +413,7 @@
      (void)shown;
  }
 
-+static void hd_osd_zone(int x, int y, int w, int h, int ww, int wh);
++static void hd_osd_record_rect(int x, int y, int w, int h, int ww, int wh);
 +
  /* Draw one host OSD ARGB image into the default framebuffer at (vx,vy)
   * in top-left window coordinates (y down). Bitmap is ow×oh; viewport is
@@ -425,7 +425,7 @@
      /* GL viewport origin is bottom-left. */
      glViewport(vx, wh - vy - dh, dw, dh);
 +    if (mmv3_hfr_interpolating() && s_pt_on)
-+        hd_osd_zone(vx, wh - vy - dh, dw, dh, ww, wh);
++        hd_osd_record_rect(vx, wh - vy - dh, dw, dh, ww, wh);
      p_glUseProgram(s_present_prog);
      p_glUniform1i(s_present_uTex, 0);
      present_set_gamma(s_present_uGamma, 0);
@@ -454,7 +454,7 @@
      p_glBindFramebuffer_raw(PSXGL_READ_FRAMEBUFFER, s_ptp_fbo[slot]);
      p_glBindFramebuffer_raw(PSXGL_DRAW_FRAMEBUFFER, 0);
      glDisable(GL_SCISSOR_TEST);
-+    if (mmv3_hfr_interpolating()) hd_entre_images(slot, ww, wh);
++    if (mmv3_hfr_interpolating()) hd_interpolate_frames(slot, ww, wh);
      if (ww == sw && wh == sh) {
          p_glBlitFramebuffer(0, 0, sw, sh, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
      } else {
@@ -464,7 +464,7 @@
          glClear(GL_COLOR_BUFFER_BIT);
          p_glBlitFramebuffer(0, 0, sw, sh, 0, 0, ww, wh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
      }
-+    if (mmv3_hfr_interpolating()) hd_fin_rouleau(slot);
++    if (mmv3_hfr_interpolating()) hd_finish_credits(slot);
  #ifdef GL_PRESENT_THREAD_TEST_HOOK
      GL_PRESENT_THREAD_TEST_HOOK(slot);
  #endif
@@ -478,7 +478,7 @@
 +    if (mmv3_hfr_interpolating()) {
 +        /* A held pose skips the swap that normally flushes the fence. */
 +        if (!done) glFinish();
-+        else if (hd.doublon) glFlush();
++        else if (hd.duplicate) glFlush();
 +        hd_original();
 +    } else {
 +        gl_window_swap();
@@ -492,7 +492,7 @@
      glFlush();
      pt_stop();
      s_pt_on = 0;
-+    if (mmv3_hfr_interpolating()) hd_osd_fermer();
++    if (mmv3_hfr_interpolating()) hd_osd_close();
      for (int i = 0; i < PT_MAX_SLOTS; i++) {
          if (s_pts_fbo[i]) {
              p_glDeleteFramebuffers(1, &s_pts_fbo[i]);
@@ -505,7 +505,7 @@
 -    glFlush();
 +    if (ready || !mmv3_hfr_interpolating()) glFlush(); else glFinish();
      void *done = NULL;
-+    if (mmv3_hfr_interpolating()) hd_publier(pt_current());
++    if (mmv3_hfr_interpolating()) hd_publish(pt_current());
      (void)pt_submit_at(ready, &done, NULL, at_ns, expire_ns);
      if (done) { p_glWaitSync(done, 0, PT_TIMEOUT_IGNORED); p_glDeleteSync(done); }
      /* Whatever is bound as the window now means the new slot. */
@@ -515,7 +515,7 @@
 
 
  static void gl_swap_with_osd(void) {
-+    if (mmv3_hfr_interpolating() && s_pt_on) hd_osd_debut(pt_current());
++    if (mmv3_hfr_interpolating() && s_pt_on) hd_osd_begin(pt_current());
      PSTAGE(3);
      openxr_present_native(); /* Copy guest content before host-only overlays. */
      s_native_surface_pending=0; /* Hold-last/resim cannot reuse a native source. */
@@ -525,7 +525,7 @@
      }
      if (!s_ctx || !s_raster_ok) return;
      PSTAGE(0);
-+    if (mmv3_hfr_interpolating()) ++hd_page_numero;
++    if (mmv3_hfr_interpolating()) ++hd_page_number;
      flush_flat_batch();
      flush_tex_batch();
      flush_cpu_upload();
@@ -552,9 +552,9 @@
 +    HdSource source = {0};
 +    unsigned pose_bytes = 0;
 +    if (mmv3_hfr_interpolating()) {
-+        source = hd_source_courante();
-+        pose_bytes = hd_octets_pose(source.course);
-+        bytes = hd_taille_commande(sizeof hd + sizeof source, pose_bytes, hd.has, hd.w, hd.h);
++        source = hd_current_source();
++        pose_bytes = hd_pose_bytes(source.race);
++        bytes = hd_command_size(sizeof hd + sizeof source, pose_bytes, hd.has, hd.w, hd.h);
 +        if (!bytes) return 0;
 +    } else {
 +        for (int i = 0; i < OVERLAY_COUNT; i++)
@@ -570,7 +570,7 @@
              q += n4;
          }
 +    if (mmv3_hfr_interpolating()) {
-+        if (pose_bytes) memcpy(q, &hd_calcul, pose_bytes);
++        if (pose_bytes) memcpy(q, &hd_current_pose, pose_bytes);
 +        memcpy(q + pose_bytes, &source, sizeof source);
 +    }
      rt_cmd_commit();
@@ -587,9 +587,9 @@
 +        const size_t fixed = sizeof header + sizeof hd_replay;
 +        if (c->payload < fixed) return;
 +        memcpy(&header, p, sizeof header);
-+        const uint32_t base = hd_taille_commande(fixed, 0, header.has, header.w, header.h);
++        const uint32_t base = hd_command_size(fixed, 0, header.has, header.w, header.h);
 +        if (!base || c->payload < base || c->payload - base > sizeof(HdPose)) return;
-+        hd_recevoir_pose(p + base - sizeof hd_replay, c->payload - base);
++        hd_receive_pose(p + base - sizeof hd_replay, c->payload - base);
 +        memcpy(&hd_replay, p + c->payload - sizeof hd_replay, sizeof hd_replay);
 +    }
      rth_present_payload(c->op, p);
@@ -634,9 +634,9 @@
      cfg.tick = presentation_display_tick;
      cfg.idle = gl_rth_idle;
 
-+    if (mmv3_hfr_interpolating() && !hd_plans) {
-+        hd_plans = calloc(PT_MAX_SLOTS, sizeof *hd_plans);
-+        if (!hd_plans) s_pt_want = 0;
++    if (mmv3_hfr_interpolating() && !hd_scene_slots) {
++        hd_scene_slots = calloc(PT_MAX_SLOTS, sizeof *hd_scene_slots);
++        if (!hd_scene_slots) s_pt_want = 0;
 +    }
      (void)pt_begin();   /* [video] present_thread; falls back to direct swaps */
      if (!rt_start(&cfg)) {

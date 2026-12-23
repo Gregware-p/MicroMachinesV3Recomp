@@ -8,7 +8,7 @@
  #include <recomp_input.h>
  #include "audio_sync.h"
 +#include "gpu_hd_textures.h"
-+extern "C" void hd_basculer(void);
++extern "C" void hd_toggle_preview(void);
  #include "audio_catchup.h"
  /* main.cpp — Phase 3 runtime entry point.
   *
@@ -29,7 +29,7 @@
 +                sdl_window && ev.key.windowID == SDL_GetWindowID(sdl_window) &&
 +                host_hotkey_input_focused() && !psx_host_ui_capture_active() &&
 +                gpu_hd_textures_replacements_enabled()) {
-+                hd_basculer();
++                hd_toggle_preview();
 +                continue;
 +            }
  #if defined(PSX_SDL3)

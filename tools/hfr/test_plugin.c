@@ -32,17 +32,17 @@ int psx_guest_cycle_scale_ram_gate_add(uint32_t a, uint32_t size, uint32_t mask,
     ++gates;
     return 1;
 }
-#include "horloge.inc"
+#include "timing.inc"
 
 static void check_pal_clock(void) {
-    HdHorloge clock = {0};
-    uint64_t start = hd_planifier(&clock, 0, 1, 0);
+    HdClock clock = {0};
+    uint64_t start = hd_schedule(&clock, 0, 1, 0);
     for (uint64_t i = 1; i <= 10000; ++i) {
         uint64_t expected = start + i * UINT64_C(20101775);
-        assert(hd_planifier(&clock, expected, 1, 0) == expected);
+        assert(hd_schedule(&clock, expected, 1, 0) == expected);
     }
-    const uint64_t resume = clock.prochain + 100000000;
-    assert(hd_planifier(&clock, resume, 1, 0) == resume + 2000000);
+    const uint64_t resume = clock.next_ns + 100000000;
+    assert(hd_schedule(&clock, resume, 1, 0) == resume + 2000000);
 }
 
 int main(void) {

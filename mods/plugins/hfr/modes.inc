@@ -1,15 +1,15 @@
-// Identifiants communs au moteur et aux deux programmes GLSL des menus.
-#define HD_MODE_TUILE 0
-#define HD_MODE_BLOC 1
-#define HD_MODE_OMBRE 2
-#define HD_MODE_LIGNE 3
-#define HD_MODE_DECOR 4
+// Shared mode IDs for the renderer and both menu shaders.
+#define HD_MODE_TILE 0
+#define HD_MODE_BLOCK 1
+#define HD_MODE_SHADOW 2
+#define HD_MODE_LINE 3
+#define HD_MODE_BACKGROUND 4
 #define HD_MODE_ELEMENT 5
 #define HD_MODE_PORTRAIT 6
-#define HD_MODE_RESULTAT 7
-#define HD_MODE_PAGE_TEXTE 8
-#define HD_MODE_CANEVAS 9
-#define HD_MODE_GLYPHE 10
-#define HD_MODE_FOND_PANNEAU 11
-#define HD_MODE_ENCRE 12
-#define HD_MODE_LIBELLE 13
+#define HD_MODE_RESULTS 7
+#define HD_MODE_TEXT_PAGE 8
+#define HD_MODE_CANVAS 9
+#define HD_MODE_GLYPH 10
+#define HD_MODE_PANEL_BACKGROUND 11
+#define HD_MODE_INK 12
+#define HD_MODE_LABEL 13

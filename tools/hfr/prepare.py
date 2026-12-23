@@ -191,7 +191,7 @@ def embed_shaders():
         if path.suffix not in {".frag", ".vert"}:
             continue
         code = path.read_text(encoding="utf-8")
-        if path.stem in ("plans", "menus"):
+        if path.stem in ("layers", "menus"):
             head, body = code.split("\n", 1)
             code = head + "\n" + modes + "\n" + body
         yield f"static const char *const {path.stem} = {json.dumps(code)};\n"
@@ -226,7 +226,7 @@ def prepare(runtime, build):
     if wrapper.count('#include "interrupts.c"') != 1:
         raise ValueError("Review the block audio scheduler against the framework pin")
     generated["interrupts_block_audio.c"] = wrapper
-    generated["programmes.h"] = "".join(embed_shaders())
+    generated["hfr_shaders.h"] = "".join(embed_shaders())
     # A changed framework pin must fail before updating any translation unit.
     for filename, text in generated.items():
         write(output / filename, text)
