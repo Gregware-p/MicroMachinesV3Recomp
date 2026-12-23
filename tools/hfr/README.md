@@ -46,11 +46,15 @@ A session that still requests it cannot start.
   session operations. CMake builds local copies of five translation units,
   leaving the submodule unchanged. Review the exact edits in `tools/hfr/runtime/`
   when updating the framework. Missing or ambiguous context fails configuration.
+- The rendering thread hands off the frame, projected geometry and panel
+  bounds in one presentation slot. The presentation thread reads the game
+  before host overlays and copies the final opaque panels after interpolation.
+  The normal slot fences protect both textures. No GPU readback is required.
 - If the driver refuses an OpenGL context transfer during interpolation,
   wait for pending swaps to finish and retry once. Flush the return fence
   explicitly on held frames that skip the window swap.
 - Run `python -B tools/hfr/test_hfr.py -v` with the submodules present. A C11
-  compiler on PATH enables the activation and clock test. CMake checks both
+  compiler on PATH enables the timing and overlay tests. CMake checks both
   audio configurations. No game data is needed.
 
 For an in-game check, compare Baguette Balance with Stinky Sinks in time

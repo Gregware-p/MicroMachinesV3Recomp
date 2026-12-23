@@ -85,20 +85,46 @@
                   * of the published plan. */
                  if (PSXRecompV4::mod_runtime_feature_host_only(feature.package_id,
                                                                 feature.id))
-@@ -19139,10 +19165,10 @@
+@@ -19138,13 +19164,12 @@
+         gi->base_aspect_presets = ratios;
          gi->valid_base_aspect = valid_base_aspect;
          gi->base_aspect_hint = "Enter W:H from 1:2 to 4:1, with up to four digits per number.";
  #endif
-         const PSXModNetplayProfile *view_profile = psx_mod_netplay_profile();
+-        const PSXModNetplayProfile *view_profile = psx_mod_netplay_profile();
 -        if (view_profile && view_profile->loading_plugin_id)
 -            gi->netplay_mode_changed = [](int active) {
-+        (void)view_profile;
+-                PSXRecompV4::mod_runtime_set_netplay_lobby_view(active != 0);
+-            };
++        // HFR is offline-only, even on titles without a loading plugin.
 +        gi->netplay_mode_changed = [](int active) {
-                 PSXRecompV4::mod_runtime_set_netplay_lobby_view(active != 0);
-             };
++            PSXRecompV4::mod_runtime_set_netplay_lobby_view(active != 0);
++        };
          gi->renderer_labels = kPsxRendererLabels;
          gi->num_renderers = vulkan_offered_b ? 3 : 2;
-@@ -23084,9 +23110,19 @@
+         gi->settings_bindings = 1;
+         gi->assist_binding_labels = kPsxHostShortcutLabels;
+@@ -20744,8 +20769,9 @@
+     bool       bios_hle_keep_intro = false;
+     /* The three above as the game's game.toml states them, before
+      * settings.toml and the launcher change them: a netplay session boots
+      * with these (netplay_boot_mode_settle). */
++    bool       hfr_has_title_gates = false;
+     bool       game_fast_boot = false;
+     bool       game_bios_hle  = false;
+     bool       game_bios_hle_keep_intro = false;
+     /* Text-image guard source, captured at config load; armed after the disc
+@@ -21003,8 +21029,10 @@
+             g_frame_generation_method = gc.runtime.video_frame_generation_method;
+             /* [timing] guest_cycle_scale is a title constant from game.toml
+              * (no player setting). PSX_GUEST_CYCLE_SCALE overrides it for
+              * testing only. */
++            hfr_has_title_gates = gc.runtime.guest_cycle_scale_gated ||
++                                  !gc.runtime.guest_cycle_scale_gate.empty();
+             psx_guest_cycle_scale_set_gated(gc.runtime.guest_cycle_scale_gated ? 1 : 0);
+             {
+                 extern int g_psx_gcs_batch;
+                 const char *gb = getenv("PSX_GCS_BATCH");
+@@ -23084,9 +23112,19 @@
          // must not change guest-visible culling independently on one peer.
          g_picture = netplay ? kOriginalAspect : g_preferred_base;
          g_vertical_trim = 0;
@@ -112,13 +138,13 @@
 +        }
 +        mmv3_hfr_begin_session();
          mod_runtime_activate_plugins();
-+        if (!mmv3_hfr_apply(netplay)) return false;
++        if (!mmv3_hfr_apply(netplay, hfr_has_title_gates)) return false;
 +        if (mmv3_hfr_interpolating()) g_video_vsync = 0;
  #ifdef PSX_SPEEDRUN
          if (!psx_mod_feature_active(PSX_RUN_ID, "recording") || netplay) {
              std::fprintf(stderr, "psxrecomp: speedrun requires local recording.\n");
              return false;
-@@ -23557,8 +23593,14 @@
+@@ -23557,8 +23595,14 @@
                                    "(redraw|reprojection)\n", e);
      }
      if (const char* e = std::getenv("PSX_RENDER_THREAD_FRAMES"))

@@ -28,7 +28,7 @@ typedef struct {
 extern Mmv3HfrOptions mmv3_hfr;
 
 void mmv3_hfr_begin_session(void);
-int mmv3_hfr_apply(int netplay);
+int mmv3_hfr_apply(int netplay, int has_title_gates);
 static inline int mmv3_hfr_interpolating(void) {
     return mmv3_hfr.mode == MMV3_HFR_SMOOTH;
 }

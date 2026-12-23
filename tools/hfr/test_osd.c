@@ -1,11 +1,13 @@
 /* Disc-free checks for the presentation slot ownership and GL call order. */
 #include <assert.h>
 #include <string.h>
+#include <stdint.h>
 
+typedef struct { int point; } HdPose;
 typedef unsigned GLuint;
 typedef int GLint;
 enum {
-    PT_MAX_SLOTS = 2, OVERLAY_COUNT = 2,
+    PT_MAX_SLOTS = 2, OVERLAY_COUNT = TEST_OVERLAY_COUNT,
     PSXGL_READ_FRAMEBUFFER, PSXGL_COLOR_ATTACHMENT0, PSXGL_FRAMEBUFFER_COMPLETE,
     GL_TEXTURE_2D, GL_RGBA, GL_UNSIGNED_BYTE, GL_COLOR_BUFFER_BIT, GL_NEAREST
 };
@@ -38,6 +40,19 @@ static void glDeleteTextures(int n, GLuint *t) {
 #include "osd.inc"
 
 int main(void) {
+    int32_t w[OVERLAY_COUNT] = {0}, h[OVERLAY_COUNT] = {0};
+    const int last = OVERLAY_COUNT - 1, mask = 1 << last;
+    w[last] = 12;
+    h[last] = 3;
+    assert(hd_taille_commande(32, sizeof(HdPose), mask, w, h) == 32 + sizeof(HdPose) + 144);
+    assert(!hd_taille_commande(32, 0, mask << 1, w, h));
+    assert(!hd_taille_commande(UINT32_MAX, 1, 0, w, h));
+    assert(!hd_taille_commande(32, sizeof(HdPose) + 1, 0, w, h));
+    w[last] = INT32_MAX;
+    assert(!hd_taille_commande(32, 0, mask, w, h));
+    h[last] = 0;
+    assert(!hd_taille_commande(32, 0, mask, w, h));
+
     current = -1;
     hd_osd_debut(current);
     hd_osd_zone(0, 0, 1, 1, 64, 48);

@@ -7,7 +7,7 @@ static int hd_raccorder(const HdPlan *a, const HdPlan *b, const HdMaillage *nouv
         return 0;
     }
     int n = 0, mobile = 0;
-    *limites = (HdVolume){320, 256};
+    *limites = (HdVolume){.gauche = 320, .haut = 256};
     int arrivee[HD_POINTS] = {0};
     for (int i = 0; i < b->faces; i++) {
         int j = nouveau->faces[i].indice;

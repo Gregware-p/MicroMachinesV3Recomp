@@ -138,7 +138,7 @@ static void hd_lier(GLuint programme, int unite, const char *nom, GLuint texture
     p_glUniform1i(p_glGetUniformLocation(programme, nom), unite);
 }
 
-static void hd_afficher(int slot, int phase, uint64_t date) {
+static void hd_afficher(uint64_t date) {
     uint64_t now = rt_now_ns();
     if (date > now) {
         SDL_DelayPrecise(date - now);
@@ -571,7 +571,7 @@ static void hd_entre_images(int slot, int w, int h) {
         }
         hd_osd_superposer(slot);
         glFlush();
-        hd_afficher(slot, j, debut + (uint64_t)HD_PAS_NS * (j - 1) / hd.multiple);
+        hd_afficher(debut + (uint64_t)HD_PAS_NS * (j - 1) / hd.multiple);
     }
 fin:
     p_glUseProgram(0);
@@ -595,11 +595,11 @@ static void hd_fin_rouleau(int slot) {
     }
 }
 
-static void hd_original(int slot) {
+static void hd_original(void) {
     if (hd.doublon) {
         return;
     }
     uint64_t date =
         hd.horloge.prochain && hd.multiple ? hd.horloge.prochain - HD_PAS_NS / hd.multiple : 0;
-    hd_afficher(slot, 0, date);
+    hd_afficher(date);
 }

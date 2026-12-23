@@ -72,7 +72,7 @@ static void hd_debut(HdPlan *p, int scene) {
     p->bilan = p->fond_bilan = p->nb_blocs = p->generique = 0;
     p->lettres = p->atlas = 0;
     p->famille = p->faces = p->etoile = p->devant = 0;
-    p->volume = (HdVolume){320, 256};
+    p->volume = (HdVolume){.gauche = 320, .haut = 256};
     memset(p->bords, 0, sizeof p->bords);
     p->verre = 0;
     p->grande = (HdAuto){0};
@@ -172,7 +172,7 @@ static void hd_triangle(int type, int x0, int y0, int x1, int y1, int x2, int y2
     HdVolume *v = &p->volume;
     v->ombres += type == HD_GOURAUD;
     v->textures += type == HD_TEXTURE;
-    HdVolume t = {320, 256};
+    HdVolume t = {.gauche = 320, .haut = 256};
     hd_sommet(&t, x0 - origine, y0 - 256 * page);
     hd_sommet(&t, x1 - origine, y1 - 256 * page);
     hd_sommet(&t, x2 - origine, y2 - 256 * page);
@@ -252,13 +252,15 @@ static void hd_face(int type, int x0, int y0, int x1, int y1, int x2, int y2, in
     }
     p->etoile += etoile;
     HdFace *f = &hd_dessin[page][p->faces++];
-    *f = (HdFace){{hd_xy(x0, y0 - s_area_y1), hd_xy(x1, y1 - s_area_y1), hd_xy(x2, y2 - s_area_y1)},
-                  {c0, c1, c2},
-                  {u0, v0, u1, v1, u2, v2},
-                  cx,
-                  cy,
-                  type == HD_TEXTURE ? tp : -1,
-                  -1};
+    *f = (HdFace){
+        .xy = {hd_xy(x0, y0 - s_area_y1), hd_xy(x1, y1 - s_area_y1), hd_xy(x2, y2 - s_area_y1)},
+        .couleur = {c0, c1, c2},
+        .uv = {u0, v0, u1, v1, u2, v2},
+        .cx = cx,
+        .cy = cy,
+        .page = type == HD_TEXTURE ? tp : -1,
+        .indice = -1
+    };
     // Les entiers identifient toujours les faces. Pour le dessin, conserver
     // aussi la position effectivement envoyée au pilote sur chaque page.
     if (s_pc_valid) {
@@ -411,20 +413,14 @@ static void hd_rect(int x, int y, int w, int h, int u, int v, int u1, int v1, in
     hd_cible = NULL;
     int page = s_area_y1 >= 256;
     HdPlan *p = &hd_pages[page];
-    HdRect r = {x,
-                y - 256 * page,
-                w,
-                h,
-                u,
-                v,
-                u1 - u,
-                v1 - v,
-                cx,
-                cy,
-                tp,
-                s_mod_raw ? 1.f : s_mod_r / 128.f,
-                s_mod_raw ? 1.f : s_mod_g / 128.f,
-                s_mod_raw ? 1.f : s_mod_b / 128.f};
+    HdRect r = {
+        .x = x, .y = y - 256 * page, .w = w, .h = h,
+        .u = u, .v = v, .du = u1 - u, .dv = v1 - v,
+        .cx = cx, .cy = cy, .tp = tp,
+        .r = s_mod_raw ? 1.f : s_mod_r / 128.f,
+        .g = s_mod_raw ? 1.f : s_mod_g / 128.f,
+        .b = s_mod_raw ? 1.f : s_mod_b / 128.f
+    };
     if (p->scene == HD_INTERFACE && s_area_x1 >= 640) {
         if (!cx && !cy && w == 196 && h == 184) {
             p->verre = r.y;
@@ -436,8 +432,8 @@ static void hd_rect(int x, int y, int w, int h, int u, int v, int u1, int v1, in
             // bandes de quatre. Commencer à 144 après cette extension,
             // sinon la dernière ligne du panneau est coupée en deux.
             p->famille = HD_LOUPE;
-            hd_emprise(p, (HdVolume){0, 64, 188, 256});
-            hd_emprise(p, (HdVolume){188, 146, 320, 196});
+            hd_emprise(p, (HdVolume){.haut = 64, .droite = 188, .bas = 256});
+            hd_emprise(p, (HdVolume){.gauche = 188, .haut = 146, .droite = 320, .bas = 196});
         }
         x -= 640;
         r.x = x;

@@ -20,9 +20,10 @@ static void hd_source_rect(int x, int y, int w, int h, int cx, int cy, int semi,
         }
         return;
     }
+    const uint32_t width = (uint32_t)w, height = (uint32_t)h;
     if ((image->alpha_mode != 2 && !(additif && image->alpha_mode == 3)) || image->origin_u != r->u ||
-        image->origin_v != r->v || image->source_width != w || image->source_height != h ||
-        image->width != w * 16 || image->height != h * 16 ||
+        image->origin_v != r->v || image->source_width != width || image->source_height != height ||
+        image->width != width * 16u || image->height != height * 16u ||
         (!texte && !(cx == 832 && h <= 32 && (w <= 36 || h <= 4)) && (h < 26 || h > 32 || w > 28))) {
         return;
     }

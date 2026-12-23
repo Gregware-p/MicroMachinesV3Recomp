@@ -17,6 +17,8 @@ DISC = "40e5f3abe69e3fff1685fd2e3589843a1072829add0390a8ae90371706438887"
 def write(path, data):
     if isinstance(data, str):
         data = data.encode("utf-8")
+    if path.is_symlink() or (path.is_file() and path.stat().st_nlink > 1):
+        raise ValueError(f"Refusing to overwrite a linked output: {path}")
     if path.is_file() and path.read_bytes() == data:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -115,9 +117,10 @@ def _segments(lang):
 def prepare_package(folder):
     """Generate just the replacement instructions. No player disc is read."""
     text = (HERE / "package.toml").read_text(encoding="utf-8")
-    text = text.replace(
-        'game_id = "SLES-00016"', f'game_id = "SLES-00016"\ndisc_sha256 = "{DISC}"'
-    )
+    target = 'game_id = "SLES-00016"'
+    if text.count(target) != 1 or "disc_sha256" in text:
+        raise ValueError("Expected one unbound PAL target in package.toml")
+    text = text.replace(target, f'{target}\ndisc_sha256 = "{DISC}"')
     for lang in LAYOUTS:
         for i, (offset, before, after) in enumerate(_segments(lang)):
             if len(before) != len(after):
@@ -149,15 +152,27 @@ def apply_edits(original, edits, filename):
     """
     chunks = []
     pos = 0
-    hunks = re.split(r"^@@ [^\n]+ @@\n", edits, flags=re.MULTILINE)[1:]
-    if not hunks:
+    header = f"--- a/{filename}\n+++ b/{filename}\n"
+    if not edits.startswith(header):
+        raise ValueError(f"Invalid integration header for {filename}")
+    hunks = re.split(r"^@@ -", edits[len(header) :], flags=re.MULTILINE)
+    if hunks[0] or len(hunks) == 1:
         raise ValueError(f"Missing integration edits for {filename}")
-    for hunk in hunks:
-        lines = hunk.splitlines(keepends=True)
+    for hunk in hunks[1:]:
+        location, _, body = hunk.partition("\n")
+        counts = re.fullmatch(r"\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@", location)
+        if not counts:
+            raise ValueError(f"Invalid integration hunk for {filename}")
+        lines = body.splitlines(keepends=True)
         if any(line != "\n" and line[0] not in " +-" for line in lines):
             raise ValueError(f"Invalid context in {filename}")
         old = "".join(line[1:] or "\n" for line in lines if line[0] != "+")
         new = "".join(line[1:] or "\n" for line in lines if line[0] != "-")
+        if (len(old.splitlines()), len(new.splitlines())) != (
+            int(counts[1] or 1),
+            int(counts[2] or 1),
+        ):
+            raise ValueError(f"Incomplete integration hunk for {filename}")
         start = original.find(old, pos)
         if not old or start < 0 or original.find(old, start + 1) >= 0:
             raise ValueError(
@@ -183,10 +198,20 @@ def embed_shaders():
 
 
 def prepare(runtime, build):
-    if build.resolve().is_relative_to(GAME / "mods") or build.resolve().is_relative_to(
-        runtime
+    runtime = runtime.resolve()
+    build = build.resolve()
+    # In particular, a build at runtime.parent would target the original
+    # runtime/src files. Check the actual output path before writing anything.
+    output = (build / "src").resolve()
+    if (
+        build == GAME
+        or build.is_relative_to(GAME / "mods")
+        or build.is_relative_to(runtime)
+        or output == runtime
+        or output != build / "src"
     ):
         raise ValueError("High Frame Rate needs a separate binary directory")
+    generated = {}
     for filename in (
         "main.cpp",
         "gte.cpp",
@@ -196,12 +221,15 @@ def prepare(runtime, build):
     ):
         source = (runtime / filename).read_text(encoding="utf-8")
         edits = (HERE / "runtime" / (filename + ".diff")).read_text(encoding="utf-8")
-        write(build / "src" / filename, apply_edits(source, edits, filename))
+        generated[filename] = apply_edits(source, edits, filename)
     wrapper = (runtime / "interrupts_block_audio.c").read_text(encoding="utf-8")
     if wrapper.count('#include "interrupts.c"') != 1:
         raise ValueError("Review the block audio scheduler against the framework pin")
-    write(build / "src/interrupts_block_audio.c", wrapper)
-    write(build / "src/programmes.h", "".join(embed_shaders()))
+    generated["interrupts_block_audio.c"] = wrapper
+    generated["programmes.h"] = "".join(embed_shaders())
+    # A changed framework pin must fail before updating any translation unit.
+    for filename, text in generated.items():
+        write(output / filename, text)
     # The framework still stages and audits a single complete title catalog.
     catalog = GAME / "mods/preloaded"
     files = {

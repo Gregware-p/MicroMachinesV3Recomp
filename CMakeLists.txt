@@ -55,6 +55,8 @@ psxrecomp_add_game_runtime(psx-runtime
     WINDOW_TITLE "Micro Machines V3"
     DEFAULT_GAME_CONFIG_PATH "game.toml"
     MAX_PLAYERS ${MMV3_MAX_PLAYERS}
+    # Share the session plugin with the optional PGXP runtime clone.
+    EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_hfr.c"
     # LAUNCHER_BOXART "${CMAKE_CURRENT_SOURCE_DIR}/launcher_assets/img/boxart.tga"
     APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/psxrecomp.ico"
     # Game C written by psxrecomp_cli.py generate from the player's disc
@@ -84,7 +86,6 @@ target_compile_definitions(psx-runtime PRIVATE
 # Ladder core (race -> track and AI speed lookups, random race order): hidden mmv3.ladder (mmv3_ladder.c).
 target_sources(psx-runtime PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_widescreen.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_hfr.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_netplay.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_challenge.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/mmv3_zoom.c"

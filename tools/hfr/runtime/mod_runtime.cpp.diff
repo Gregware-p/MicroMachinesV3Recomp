@@ -35,9 +35,10 @@
          copy_text(out->author_links[i].url, sizeof(out->author_links[i].url),
                    package->author_links[(size_t)i].url);
      }
-     copy_text(out->description, sizeof(out->description), feature->description);
-+    if (package->id == MMV3_HFR_PACKAGE)
-+        copy_text(out->description, sizeof(out->description), hfr_description());
+-    copy_text(out->description, sizeof(out->description), feature->description);
++    copy_text(out->description, sizeof(out->description),
++              package->id == MMV3_HFR_PACKAGE ? hfr_description()
++                                             : feature->description);
      copy_text(out->source_name, sizeof(out->source_name), package->source_name);
      copy_text(out->source_url, sizeof(out->source_url), package->source_url);
      copy_text(out->group, sizeof(out->group), feature->group);

@@ -1,3 +1,28 @@
+/* Record and replay must count the same panels, including the optional
+ * speedrun badge. Check the 32-bit command length before reserving space. */
+static uint32_t hd_taille_commande(size_t entete, unsigned pose, int masque,
+                                   const int32_t largeur[OVERLAY_COUNT],
+                                   const int32_t hauteur[OVERLAY_COUNT]) {
+    if (pose > sizeof(HdPose) || entete > UINT32_MAX - pose || ((uint32_t)masque >> OVERLAY_COUNT)) {
+        return 0;
+    }
+    uint32_t total = (uint32_t)entete + pose;
+    for (int i = 0; i < OVERLAY_COUNT; i++) {
+        if (!(masque & (1 << i))) {
+            continue;
+        }
+        if (largeur[i] <= 0 || hauteur[i] <= 0) {
+            return 0;
+        }
+        uint64_t pixels = (uint64_t)largeur[i] * hauteur[i];
+        if (pixels > (UINT32_MAX - total) / 4) {
+            return 0;
+        }
+        total += (uint32_t)pixels * 4;
+    }
+    return total;
+}
+
 /* Le compositeur possède le slot jusqu'à pt_submit, puis le présentateur
  * jusqu'à sa clôture GPU. Les textures suivent les mêmes barrières.
  * Aucun pointeur sur les bitmaps temporaires de l'hôte ne change de fil. */

@@ -95,6 +95,31 @@ class HighFrameRate(unittest.TestCase):
         with self.assertRaises(ValueError):
             apply_edits("before\n", "", "test")
 
+    def test_reject_damaged_edits(self):
+        diff = "--- a/unit\n+++ b/unit\n@@ -1,2 +1,2 @@\n before\n-old\n+new\n"
+        for invalid in (
+            diff.replace("b/unit", "b/other"),
+            diff.replace("+1,2", "+1,3"),
+            diff.removesuffix("+new\n"),
+        ):
+            with self.subTest(diff=invalid), self.assertRaises(ValueError):
+                apply_edits("before\nold\n", invalid, "unit")
+
+    def test_no_source_overwrite_or_partial_update(self):
+        runtime = self.folder / "src"
+        runtime.mkdir()
+        for name in ("main.cpp", "gte.cpp"):
+            shutil.copyfile(GAME / "psxrecomp/runtime/src" / name, runtime / name)
+        (runtime / "mod_runtime.cpp").write_text("unsupported pin", encoding="utf-8")
+        before = (runtime / "main.cpp").read_bytes()
+        with self.assertRaisesRegex(ValueError, "separate binary"):
+            prepare(runtime, self.folder)
+        self.assertEqual((runtime / "main.cpp").read_bytes(), before)
+        build = self.folder / "separate"
+        with self.assertRaisesRegex(ValueError, "mod_runtime.cpp"):
+            prepare(runtime, build)
+        self.assertFalse(build.exists())
+
     def test_configure_twice(self):
         runtime = GAME / "psxrecomp/runtime/src"
         files = [runtime / path.stem for path in (HERE / "runtime").glob("*.diff")]
@@ -164,24 +189,27 @@ endforeach()
         cc = shutil.which("clang") or shutil.which("cc")
         if not cc:
             self.skipTest("A C11 compiler is required")
-        exe = self.folder / "osd.exe"
-        subprocess.run(
-            [
-                cc,
-                "-std=c11",
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-I",
-                HFR,
-                HERE / "test_osd.c",
-                "-o",
-                exe,
-            ],
-            check=True,
-            cwd=self.folder,
-        )
-        subprocess.run([exe], cwd=self.folder, check=True)
+        for count in (4, 5):
+            with self.subTest(panels=count):
+                exe = self.folder / f"osd-{count}.exe"
+                subprocess.run(
+                    [
+                        cc,
+                        "-std=c11",
+                        "-Wall",
+                        "-Wextra",
+                        "-Werror",
+                        f"-DTEST_OVERLAY_COUNT={count}",
+                        "-I",
+                        HFR,
+                        HERE / "test_osd.c",
+                        "-o",
+                        exe,
+                    ],
+                    check=True,
+                    cwd=self.folder,
+                )
+                subprocess.run([exe], cwd=self.folder, check=True)
 
     def test_activation_and_clock(self):
         tmp_path = self.folder

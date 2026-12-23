@@ -47,7 +47,7 @@ static const HdCase *hd_canevas(const GpuHdTextureImage *im) {
     }
     int w = im->width, h = im->height;
     if (!im->rgba || hd_atlas.n >= 512 || w <= 0 || h <= 0 || w > HD_ATLAS || h > HD_ATLAS ||
-        im->stride != 4 * w || s_gl_max_dim < HD_ATLAS) {
+        im->stride != 4u * (uint32_t)w || s_gl_max_dim < HD_ATLAS) {
         return NULL;
     }
     if (hd_atlas.x + w > HD_ATLAS) {

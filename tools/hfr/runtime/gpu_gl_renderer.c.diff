@@ -6,157 +6,12 @@
   *
   * ARCHITECTURE (v2 — GPU-authoritative VRAM)
   * -------------------------------------------
-@@ -84,8 +85,68 @@
- #include "ws_shutter.h"
- #include "presentation_gpu.h"
- #include "video_telemetry.h"
- #include "gpu_hd_textures.h"
-+#ifndef PSX_MMV3_HD_TITLES_H
-+#define PSX_MMV3_HD_TITLES_H
-+
-+#include <stdint.h>
-+
-+/* The front end repacks its 4-bit atlas between menus. Identify unscaled
-+ * title sprites by their native palette and canvas, never a pack index.
-+ * Most faces start 15 rows above the bottom on the title's sloping axis.
-+ * Three short marks have extra padding. Two share a size with letters,
-+ * whose extrusion always touches the first row. */
-+static int mmv3_title_anchor(int w, int h, const uint16_t *row)
-+{
-+    if (w == 12 && h == 27) return 13;
-+    if ((w == 12 && h == 26) || (w == 16 && h == 27)) {
-+        int i = 0;
-+        while (i < w / 4 && !row[i]) ++i;
-+        if (i == w / 4) return w == 12 ? 24 : 18;
-+    }
-+    if ((w == 12 && h == 26) || (w == 16 && h >= 26 && h <= 28) ||
-+        (w == 20 && h >= 26 && h <= 30) || (w == 24 && (h == 28 || h == 31)) ||
-+        (w == 28 && h == 32))
-+        return h - 15;
-+    return 0;
-+}
-+
-+typedef struct {
-+    uint64_t frame;
-+    int valid, x, line;
-+    float dy;
-+} Mmv3TitleRun;
-+
-+/* The game emits right to left. On a -1/2 slope, rounding Y to whole
-+ * pixels can move 2*Y + X by one. Keep the first face's phase until the
-+ * next run. Never change advances, animation or guest coordinates. */
-+static float mmv3_title_offset(Mmv3TitleRun *run, uint64_t frame,
-+                               int x, int y, int w, int h, int cx, int cy,
-+                               int depth, int page_x, int page_y,
-+                               const int uv[4], const uint16_t *vram)
-+{
-+    if (!vram || depth != 0 || cx != 64 || (cy != 256 && cy != 295) ||
-+        w < 12 || w > 28 || h < 26 || h > 32 ||
-+        uv[0] < 0 || uv[1] < 0 || uv[2] > 255 || uv[3] > 255 ||
-+        (uv[0] & 3) || uv[2] - uv[0] + 1 != w || uv[3] - uv[1] + 1 != h)
-+        return 0;
-+    const int u = page_x + uv[0] / 4, v = page_y + uv[1];
-+    const int top = mmv3_title_anchor(w, h, vram + v * 1024 + u);
-+    if (!top) return 0;
-+    const int line = 2 * (y + top) + x;
-+    const int delta = run->line - line;
-+    if (!run->valid || frame != run->frame || x >= run->x ||
-+        run->x - x > 25 || delta < -1 || delta > 1)
-+        run->line = line;
-+    run->frame = frame;
-+    run->valid = 1;
-+    run->x = x;
-+    return (run->line - line) * 0.5f;
-+}
-+
-+#endif
-+
- #include "mod_texture_banks.h"
- #include "gl_batch_policy.h"
- #include "mod_netplay.h"
- #include "render_pass_plan.h"
-@@ -1471,9 +1532,91 @@
+@@ -1471,9 +1472,15 @@
                                  int x, int y, int w, int h, int linear,
                                  int lx, int ly, int lw, int lh, int v_flip,
                                  int apply_gamma, int src_scale);
 
-+#ifndef PSX_MMV3_HD_BACKDROP_H
-+#define PSX_MMV3_HD_BACKDROP_H
-+
-+#include <stdint.h>
-+
-+/* MMV3 snapshots a 640x512 map in 20x4 tiles, then expands the 320x256
-+ * background in 10x2 tiles on return. Each tile copies a strip to the
-+ * same staging area and draws two triangles. Track this exact sequence
-+ * as it happens. Release builds have no diagnostic event history. */
-+typedef struct {
-+    uint64_t hd_frame;
-+    int source, saved, expanding, step;
-+} Mmv3Backdrop;
-+
-+static int mmv3_tile_event(const Mmv3Backdrop *map, int kind,
-+                           int x, int y, int right, int bottom)
-+{
-+    const int up = map->expanding;
-+    const int tile = map->step / 4;
-+    const int cols = up ? 10 : 20;
-+    if (tile >= (up ? 20 : 80)) return 0;
-+    const int u = tile % cols * 32, v = tile / cols * 128;
-+    const int sx = up ? 640 + u : u, sy = up ? 256 + v : v;
-+    const int h = sy == 384 ? 128 : 130;
-+    switch (map->step % 4) {
-+    case 0:
-+        return kind == GL_COH_COPY_SRC && x == sx && y == sy &&
-+               right == sx + 33 && bottom == sy + h - 1;
-+    case 1:
-+        return kind == GL_COH_COPY && x == 960 && y == 0 &&
-+               right == 993 && bottom == h - 1;
-+    default:
-+        return kind == GL_COH_DRAW && x == (up ? u * 2 : 640 + u / 2) &&
-+               y == (up ? v * 2 : 256 + v / 2) &&
-+               right == x + (up ? 64 : 16) &&
-+               bottom == (up ? (v ? 511 : 256) : y + h / 2 - 1);
-+    }
-+}
-+
-+static void mmv3_backdrop_event(Mmv3Backdrop *map, uint64_t frame, int kind,
-+                                int x, int y, int right, int bottom)
-+{
-+    if (kind == GL_COH_PACK || kind == GL_COH_PEEK ||
-+        kind == GL_COH_ENSURE || kind == GL_COH_PRESENT)
-+        return;
-+    if (kind != GL_COH_COPY_SRC && x < 320 && y < 256)
-+        map->saved = 0;
-+    if (!map->step) {
-+        if (kind != GL_COH_COPY_SRC) return;
-+        map->expanding = x == 640 && y == 256;
-+        /* The last map draw precedes the snapshot by up to two frames. */
-+        if (map->expanding ? !map->saved : (!map->source || frame - map->hd_frame > 2))
-+            return;
-+    }
-+    if (mmv3_tile_event(map, kind, x, y, right, bottom)) {
-+        ++map->step;
-+        if (map->expanding) map->saved = 0;
-+        else map->source = 0;
-+    } else {
-+        map->step = 0;
-+    }
-+}
-+
-+static int mmv3_snapshot(const Mmv3Backdrop *map, int sx, int sy,
-+                          int dx, int dy, int w, int h)
-+{
-+    return !map->expanding && map->step == 80 * 4 &&
-+           sx == 640 && sy == 256 && dx == 0 && dy == 0 && w == 320 && h == 256;
-+}
-+
-+static int mmv3_restore(const Mmv3Backdrop *map)
-+{
-+    return map->expanding && map->step == 20 * 4;
-+}
-+
-+#endif
-+
++#include "backdrop.inc"
 +static Mmv3Backdrop s_mmv3_map;
 +static uint64_t hd_page_numero;
 +
@@ -167,7 +22,7 @@
          GlCohEvent *e = &s_coh_ring[s_coh_seq % GL_COH_RING_CAP];
          e->frame = (uint32_t)s_frame_count;
          e->kind  = (uint8_t)kind;
-@@ -2477,8 +2620,28 @@
+@@ -2477,8 +2484,28 @@
      "  if (u_stp_pass == 1 && stp) discard;\n"
      "  if (u_stp_pass == 2 && !stp) discard;\n"
      "  frag = vec4(c.rgb, (stp || u_maskset != 0) ? 1.0 : 0.0);\n"
@@ -196,7 +51,7 @@
  /* Pack: re-encode the hr FBO into the native R16UI raw mirror. Runs over a
   * native-res viewport with scissor = dirty rect; each native pixel takes the
   * top-left sample of its S*S block (the sample at the exact native coord). */
-@@ -3479,9 +3642,9 @@
+@@ -3479,9 +3506,9 @@
  /* ---- GPU primitives ------------------------------------------------------ */
 
  static uint64_t s_scene_prims = 0;     /* frame_perf: scene primitives submitted (pre double-draw) */
@@ -207,7 +62,7 @@
      int x0 = xs[0], x1 = xs[0], y0 = ys[0], y1 = ys[0];
      for (int i = 1; i < n; i++) {
          if (xs[i] < x0) x0 = xs[i]; if (xs[i] > x1) x1 = xs[i];
-@@ -3491,8 +3654,10 @@
+@@ -3491,8 +3518,10 @@
       * it was rounded from, so the corrected prim can touch one more pixel on
       * each max edge than the integer bbox covers. Widen before clipping so the
       * pack/readback dirty rect never trails the drawn area. */
@@ -218,7 +73,7 @@
      if (s_ptrace_n < PTRACE_CAP) {
          PrimRec *p = &s_ptrace[s_ptrace_n++];
          p->x0 = (short)x0; p->x1 = (short)x1; p->y0 = (short)y0; p->y1 = (short)y1;
-@@ -3838,8 +4003,9 @@
+@@ -3838,8 +3867,9 @@
      }
      memset(s_hd_gl_cache, 0, sizeof(s_hd_gl_cache));
      memset(s_hd_gl_hint, 0, sizeof(s_hd_gl_hint));
@@ -228,7 +83,7 @@
  int gl_renderer_hd_texture_cached(uint64_t key, uint64_t generation,
                                   uint32_t* width, uint32_t* height) {
      const int i = hd_gl_find(key, generation);
-@@ -4480,8 +4646,9 @@
+@@ -4480,8 +4510,9 @@
      s_hq_n = 0;
      s_hq_vn = 0;
  }
@@ -238,7 +93,7 @@
      if (s_tb_n == 0) return;
      wide_stencil_ready();   /* before any of this batch's GL state */
      int nverts = s_tb_n, semi = s_tb_semi, dmode = s_tb_depth;
-@@ -4497,8 +4664,9 @@
+@@ -4497,8 +4528,9 @@
      p_glBindVertexArray(s_tex_vao);
      p_glBindBuffer(PSXGL_ARRAY_BUFFER, s_tex_vbo);
      p_glBufferData(PSXGL_ARRAY_BUFFER, (ptrdiff_t)(nverts * TEXV * sizeof(float)), s_tb, PSXGL_STREAM_DRAW);
@@ -248,7 +103,7 @@
      tex_batch_draw_passes(nverts, semi);
      depth_restore_ex(dmode, 1, nverts);
 
-@@ -4909,9 +5077,9 @@
+@@ -4909,9 +4941,9 @@
  static void gpu_geometry(GLenum mode, const int *xs, const int *ys,
                           const uint16_t *cs, int n, int semi) {
      flush_tex_batch();   /* flat prim: drain textured draws first (order + program) */
@@ -259,7 +114,7 @@
      const int precise = s_pc_valid && mode == GL_TRIANGLES && n == 3;
 
      /* Native-wide: while the wide mirror is live (g_wide_cur), a line joins
-@@ -5196,16 +5364,36 @@
+@@ -5196,16 +5228,36 @@
      GLuint hd_tex = 0;
      if (s_hd_native_authority && !s_selected_bank_tex) {
          uint32_t window = (uint32_t)(s_tw_mask_x | (s_tw_mask_y << 5) |
@@ -298,7 +153,7 @@
      /* Append to the textured batch. Flush first if this prim's blend/mask/twin
       * differ from the open batch, or the buffer is full. Under mask checking,
       * retain filter boundaries for stencil visibility. Per-prim texture
-@@ -5262,8 +5450,9 @@
+@@ -5262,8 +5314,9 @@
          float *vp = &s_tb[s_tb_n * TEXV];
          for (int i = 0; i < 3; i++, vp += TEXV) {
              vp[0] = s_pc_valid ? s_pc_x[i] : (float)xs[i];
@@ -308,7 +163,7 @@
              vp[3] = s_projected_uv_valid ? s_projected_v[i] : (float)vs[i];
              vp[4] = col[i*3+0];     vp[5] = col[i*3+1];     vp[6] = col[i*3+2];   vp[7] = 1.0f;
              vp[8]  = (float)base_x;  vp[9]  = (float)base_y;        /* a_tpage  */
-@@ -5308,9 +5497,30 @@
+@@ -5308,9 +5361,30 @@
          pgxp_tri_log_tri('T', tdmode, semi, &s_tb[s_tb_n * TEXV], TEXV);
          s_tb_n += 3;
          if (isolate) flush_tex_batch();   /* draw this semi prim alone, in submission order */
@@ -339,7 +194,7 @@
 
  /* Draw a flat-colored rect (GEO program) DIRECTLY into the active wide surface
   * at wide-space coords [wx, wx+ww) × [y, y+h). Used only by the full-screen-
-@@ -5398,8 +5608,10 @@
+@@ -5398,8 +5472,10 @@
          }
      }
  }
@@ -350,7 +205,7 @@
                                int u0,int v0,int u1,int v1,
                                uint16_t clut_x,uint16_t clut_y,uint16_t tp,int semi) {
      if (w <= 0 || h <= 0) return;
-@@ -5411,8 +5623,11 @@
+@@ -5411,8 +5487,11 @@
       * from the original corners, then the mirror bump (see gpu_uv.h). */
      int lim[4];
      psx_uv_rect_limits(u0, v0, u1, v1, lim);
@@ -362,7 +217,7 @@
      int us1[3]={u0,u1,u0},     vs1[3]={v0,v0,v1};
      gpu_textured_triangle(xs1,ys1,us1,vs1,col,tp,clut_x,clut_y,s_mod_raw,semi,lim);
      int xs2[3]={x+w, x, x+w},  ys2[3]={y, y+h, y+h};
-@@ -5496,20 +5711,39 @@
+@@ -5496,20 +5575,39 @@
      if (!scratch_ensure(w * S, h * S)) return;
      p_glBindFramebuffer(PSXGL_READ_FRAMEBUFFER, s_hr_fbo);
      p_glBindFramebuffer(PSXGL_DRAW_FRAMEBUFFER, s_scratch_fbo);
@@ -406,7 +261,7 @@
      p_glUniform1i(s_uBlitMaskset, s_mask_set);
      /* Scratch holds the source at its origin: texel = frag - dst*S. */
      p_glUniform1i(s_uBlitSrcDiv, 1);
-@@ -5522,10 +5756,16 @@
+@@ -5522,10 +5620,16 @@
      p_glBindVertexArray(s_blit_vao);
      p_glBindBuffer(PSXGL_ARRAY_BUFFER, s_blit_vbo);
      p_glBufferData(PSXGL_ARRAY_BUFFER, sizeof verts, verts, PSXGL_STREAM_DRAW);
@@ -423,7 +278,7 @@
      hiw_mirror_copy(sx, sy, dx, dy, w, h);   /* scratch still holds the 1x source */
 
      rect_add(&s_pack_dirty, dx, dy, dx + w - 1, dy + h - 1);
-@@ -5533,8 +5773,10 @@
+@@ -5533,8 +5637,10 @@
      if (!cpu_vram_authoritative())
          s_gpu_dirty = 1;
      coh_record(GL_COH_COPY_SRC, sx, sy, sx + w - 1, sy + h - 1);
@@ -434,7 +289,7 @@
 
  /* ---- backend vtable wrappers ------------------------------------------- */
  static void glb_init(uint16_t *vram) { s_vram = vram; sw_renderer_init(vram); }
-@@ -5759,8 +6001,15 @@
+@@ -5759,8 +5865,15 @@
      precise_consumed();
  }
 
@@ -450,7 +305,7 @@
          int faithful = native_draw_begin();
          sw_draw_flat_triangle(x0,y0,x1,y1,x2,y2,col);
          native_draw_end(faithful);
-@@ -5769,8 +6018,12 @@
+@@ -5769,8 +5882,12 @@
      gpu_triangle(x0,y0,col, x1,y1,col, x2,y2,col, s_semi_en?s_semi_mode:-1);
      precise_consumed();
  }
@@ -463,7 +318,7 @@
          int faithful = native_draw_begin();
          sw_draw_gouraud_triangle(x0,y0,c0,x1,y1,c1,x2,y2,c2);
          native_draw_end(faithful);
-@@ -5803,14 +6056,24 @@
+@@ -5803,14 +5920,24 @@
      gpu_copy_rect(sx,sy,dx,dy,w,h);
  }
  static void glb_draw_textured_triangle(int x0,int y0,int u0,int v0,int x1,int y1,int u1,int v1,int x2,int y2,int u2,int v2,uint16_t cx,uint16_t cy,uint16_t tp){
@@ -480,15 +335,15 @@
          int xs[3]={x0,x1,x2}, ys[3]={y0,y1,y2}, us[3]={u0,u1,u2}, vs[3]={v0,v1,v2};
          float mr=s_mod_r/255.0f, mg=s_mod_g/255.0f, mb=s_mod_b/255.0f;
          float col[9]={mr,mg,mb, mr,mg,mb, mr,mg,mb};
-+    if (mmv3_hfr.menus) {
-+            if (((cx==1008 && cy==137) || (cx==432 && cy==10)) && x0==x2 && y0==y1 && x1>x0 && y2>y0)
-+                hd_rect(x0,y0,x1-x0,y2-y0,u0,v0,u1,v2,cx,cy,tp);
-+    }
++        if (mmv3_hfr.menus && ((cx == 1008 && cy == 137) || (cx == 432 && cy == 10)) &&
++            x0 == x2 && y0 == y1 && x1 > x0 && y2 > y0) {
++            hd_rect(x0, y0, x1 - x0, y2 - y0, u0, v0, u1, v2, cx, cy, tp);
++        }
          gpu_textured_triangle(xs,ys,us,vs,col,tp,cx,cy,s_mod_raw, s_semi_en?s_semi_mode:-1, NULL);
      }
      if (native_required && s_hd_native_authority) {
          int faithful = native_draw_begin();
-@@ -5820,8 +6083,12 @@
+@@ -5820,8 +5947,12 @@
      precise_consumed();
  }
  static void glb_draw_shaded_textured_triangle(int x0,int y0,int u0,int v0,uint32_t c0,int x1,int y1,int u1,int v1,uint32_t c1,int x2,int y2,int u2,int v2,uint32_t c2,uint16_t cx,uint16_t cy,uint16_t tp,int raw){
@@ -501,7 +356,7 @@
          sw_draw_shaded_textured_triangle(x0,y0,u0,v0,c0,x1,y1,u1,v1,c1,x2,y2,u2,v2,c2,cx,cy,tp,raw);
      if (s_raster_ok) {
          int xs[3]={x0,x1,x2}, ys[3]={y0,y1,y2}, us[3]={u0,u1,u2}, vs[3]={v0,v1,v2};
-@@ -5842,8 +6109,12 @@
+@@ -5842,8 +5973,12 @@
          sw_draw_flat_rect(x,y,w,h,c);
          native_draw_end(faithful);
      }
@@ -514,7 +369,7 @@
  }
  static void glb_draw_textured_rect(int x,int y,int w,int h,int u,int v,uint16_t cx,uint16_t cy,uint16_t tp){
      const int native_required = cpu_raster_required();
-@@ -6451,9 +6722,9 @@
+@@ -6451,9 +6586,9 @@
      }
 
      s_geo_prog  = build_program(GEO_VS, GEO_FS);
@@ -525,7 +380,7 @@
      s_pack_prog = build_program(PACK_VS, PACK_FS);
      s_stencil_prog = build_program(PACK_VS, STENCIL_FS);
      if (!s_geo_prog || !s_tex_prog || !s_blit_prog || !s_pack_prog || !s_stencil_prog ||
-@@ -6999,8 +7270,14 @@
+@@ -6999,8 +7134,14 @@
      present_image_ring_gl_forget();
      s_native_surface_enabled=s_native_surface_pending=0;
      gl_renderer_clear_hd_texture_cache();
@@ -540,7 +395,7 @@
          for (unsigned i = 1; i < 65536u; ++i)
              if (s_bank_tex[i]) glDeleteTextures(1, &s_bank_tex[i]);
          /* Bezel artwork belongs to the session that loaded it: a lobby
-@@ -7292,8 +7569,12 @@
+@@ -7292,8 +7433,12 @@
 
  void gl_renderer_restage_vram_after_savestate(void) {
      GL_RT_SYNC("restage_vram_after_savestate");
@@ -553,7 +408,7 @@
      /* Belt-and-suspenders after boot_state VRAM apply: force CPU mirror → FBO
       * even if a depth24 skip swallowed the restore, then re-arm scanout-band
       * clear so leaving FMV does not keep RGB888-as-1555 junk. */
-@@ -9391,8 +9672,10 @@
+@@ -9391,8 +9536,10 @@
  void gl_renderer_pass_set_flip_shown(int shown) {
      (void)shown;
  }
@@ -564,7 +419,7 @@
   * in top-left window coordinates (y down). Bitmap is ow×oh; viewport is
   * dw×dh (may upscale for HiDPI / large windows). */
  static void gl_draw_osd_image(const uint32_t *px, int ow, int oh,
-@@ -9429,8 +9712,10 @@
+@@ -9429,8 +9576,10 @@
      if (p_glBlendEquationSeparate)
          p_glBlendEquationSeparate(PSXGL_FUNC_ADD, PSXGL_FUNC_ADD);
      /* GL viewport origin is bottom-left. */
@@ -575,7 +430,7 @@
      p_glUniform1i(s_present_uTex, 0);
      present_set_gamma(s_present_uGamma, 0);
      present_set_sharp(0, 0, 0, 0, 0);   /* OSD is authored at output res */
-@@ -9833,15 +10118,18 @@
+@@ -9833,15 +9982,18 @@
      s_pts_gen[i]++;
      return s_pts_fbo[i];
  }
@@ -594,7 +449,7 @@
          if (s_ptp_fbo[i]) p_glDeleteFramebuffers(1, &s_ptp_fbo[i]);
          s_ptp_fbo[i] = 0;
          s_ptp_gen[i] = 0;
-@@ -9933,8 +10221,9 @@
+@@ -9933,8 +10085,9 @@
      SDL_GL_GetDrawableSize(s_win, &ww, &wh);
      p_glBindFramebuffer_raw(PSXGL_READ_FRAMEBUFFER, s_ptp_fbo[slot]);
      p_glBindFramebuffer_raw(PSXGL_DRAW_FRAMEBUFFER, 0);
@@ -604,7 +459,7 @@
          p_glBlitFramebuffer(0, 0, sw, sh, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
      } else {
          /* The window changed after this frame was composed: fit it. */
-@@ -9942,8 +10231,9 @@
+@@ -9942,8 +10095,9 @@
          glClearColor(0.f, 0.f, 0.f, 1.f);
          glClear(GL_COLOR_BUFFER_BIT);
          p_glBlitFramebuffer(0, 0, sw, sh, 0, 0, ww, wh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
@@ -614,7 +469,7 @@
      GL_PRESENT_THREAD_TEST_HOOK(slot);
  #endif
      if (PRESENT_DIAGNOSTICS && p_glQueryCounter && p_glGetQueryObjectiv && p_glGetQueryObjectui64v) {
-@@ -9963,9 +10253,16 @@
+@@ -9963,9 +10117,16 @@
              s_plat_qi = (s_plat_qi + 1) % PLAT_Q;
          }
      }
@@ -624,7 +479,7 @@
 +        /* A held pose skips the swap that normally flushes the fence. */
 +        if (!done) glFinish();
 +        else if (hd.doublon) glFlush();
-+        hd_original(slot);
++        hd_original();
 +    } else {
 +        gl_window_swap();
 +    }
@@ -632,7 +487,7 @@
      return done;
  }
 
-@@ -10024,8 +10321,9 @@
+@@ -10024,8 +10185,9 @@
      if (!s_pt_on) return;
      glFlush();
      pt_stop();
@@ -642,7 +497,7 @@
          if (s_pts_fbo[i]) {
              p_glDeleteFramebuffers(1, &s_pts_fbo[i]);
              p_glDeleteRenderbuffers(1, &s_pts_rb[i]);
-@@ -10045,10 +10343,11 @@
+@@ -10045,10 +10207,11 @@
  static void gl_present_swap_at(uint64_t at_ns, uint64_t expire_ns) {
      if (!s_pt_on) { gl_window_swap(); return; }
      (void)pt_target_fbo();   /* a frame that never bound 0 still has its slot */
@@ -655,7 +510,7 @@
      if (done) { p_glWaitSync(done, 0, PT_TIMEOUT_IGNORED); p_glDeleteSync(done); }
      /* Whatever is bound as the window now means the new slot. */
      GLint d = 0, r = 0;
-@@ -10135,8 +10434,9 @@
+@@ -10135,8 +10298,9 @@
  static void gl_swap_now(int generated);
 
 
@@ -665,7 +520,7 @@
      openxr_present_native(); /* Copy guest content before host-only overlays. */
      s_native_surface_pending=0; /* Hold-last/resim cannot reuse a native source. */
  #ifndef PSX_NO_DEBUG_TOOLS
-@@ -10699,8 +10999,9 @@
+@@ -10699,8 +10863,9 @@
          gl_rth_acquire("present_oversize");
      }
      if (!s_ctx || !s_raster_ok) return;
@@ -675,7 +530,7 @@
      flush_tex_batch();
      flush_cpu_upload();
      PSTAGE(1);
-@@ -10782,8 +11083,11 @@
+@@ -10782,8 +10947,11 @@
          postfx_note_source(src_fbo, src_tex, tw, th, src_x, src_y, w, h);
          if (rth_replaying()) seq_grab(src_fbo, src_x, src_y, w, h, src_scale, 0);
      }
@@ -687,11 +542,13 @@
      gpu_timeline_note(GTL_PRESENT, geometry?GTL_PATH_GEOMETRY:GTL_PATH_VRAM_FBO,
                        (uint32_t)disp_x | ((uint32_t)disp_y << 16));
      hold_capture_drawable();
-@@ -11805,8 +12109,16 @@
+@@ -11803,10 +11971,19 @@
+     hd.slide = psx_rewind_slide();
+     hd.nargs = n;
      for (int i = 0; i < n && i < 8; i++) hd.args[i] = v[i];
      size_t bytes = sizeof hd;
-     for (int i = 0; i < OVERLAY_COUNT; i++)
-         if (hd.has & (1 << i)) bytes += (size_t)hd.w[i] * hd.h[i] * 4u;
+-    for (int i = 0; i < OVERLAY_COUNT; i++)
+-        if (hd.has & (1 << i)) bytes += (size_t)hd.w[i] * hd.h[i] * 4u;
 +    HdSource source = {0};
 +    unsigned pose_bytes = 0;
 +    if (mmv3_hfr_interpolating()) {
@@ -699,12 +556,15 @@
 +        pose_bytes = hd_octets_pose(source.course);
 +        bytes = hd_taille_commande(sizeof hd + sizeof source, pose_bytes, hd.has, hd.w, hd.h);
 +        if (!bytes) return 0;
++    } else {
++        for (int i = 0; i < OVERLAY_COUNT; i++)
++            if (hd.has & (1 << i)) bytes += (size_t)hd.w[i] * hd.h[i] * 4u;
 +    }
      uint8_t *p = (uint8_t *)rt_cmd_begin(op, 0, (uint32_t)bytes);
      if (!p) return 0;
      memcpy(p, &hd, sizeof hd);
      uint8_t *q = p + sizeof hd;
-@@ -11815,8 +12127,12 @@
+@@ -11815,8 +11992,12 @@
              size_t n4 = (size_t)hd.w[i] * hd.h[i] * 4u;
              memcpy(q, px[i], n4);
              q += n4;
@@ -717,7 +577,7 @@
      host_osd_present_done();
      { extern void psx_ws_dbg_gate_frame_snapshot(void); psx_ws_dbg_gate_frame_snapshot(); }
      s_rth_presents++;
-@@ -11840,9 +12156,20 @@
+@@ -11840,9 +12021,20 @@
          skipped_last = 1;
          return;
      }
@@ -738,7 +598,7 @@
 
  /* Present a recorded present's payload (header, overlay copies). */
  static void rth_present_payload(uint16_t op, const uint8_t *p) {
-@@ -12504,15 +12831,28 @@
+@@ -12504,15 +12696,28 @@
      }
      s_rthx_prim = 0;
  }
@@ -769,7 +629,7 @@
      }
  }
 
-@@ -12546,8 +12886,12 @@
+@@ -12546,8 +12751,12 @@
      cfg.user = NULL;
      cfg.tick = presentation_display_tick;
      cfg.idle = gl_rth_idle;

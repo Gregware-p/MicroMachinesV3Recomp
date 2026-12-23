@@ -76,30 +76,6 @@ static unsigned hd_octets_pose(int course) {
     return (unsigned)(offsetof(HdPose, points) + hd_calcul.n * sizeof(HdPoint));
 }
 
-// Les images OSD et la pose empruntent une commande dont la longueur
-// est un uint32_t. Refuser un total tronqué avant la réservation du moteur.
-static uint32_t hd_taille_commande(size_t entete, unsigned pose, int masque, const int32_t largeur[4],
-                                   const int32_t hauteur[4]) {
-    if (pose > sizeof(HdPose) || entete > UINT32_MAX - pose || (masque & ~15)) {
-        return 0;
-    }
-    uint32_t total = (uint32_t)entete + pose;
-    for (int i = 0; i < 4; i++) {
-        if (!(masque & (1 << i))) {
-            continue;
-        }
-        if (largeur[i] <= 0 || hauteur[i] <= 0) {
-            return 0;
-        }
-        uint64_t pixels = (uint64_t)largeur[i] * hauteur[i];
-        if (pixels > (UINT32_MAX - total) / 4) {
-            return 0;
-        }
-        total += (uint32_t)pixels * 4;
-    }
-    return total;
-}
-
 static void hd_recevoir_pose(const void *source, unsigned octets) {
     const size_t debut = offsetof(HdPose, points);
     if (!source || octets < debut || octets > sizeof(HdPose)) {

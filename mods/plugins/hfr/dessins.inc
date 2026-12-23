@@ -248,7 +248,7 @@ static int hd_panneau(const HdPlan *a, const HdPlan *b) {
     if (n == 1) {
         return 0;
     }
-    HdRect fond = {gauche - 2, haut - 1, 322 - gauche, bas - haut + 2};
+    HdRect fond = {.x = gauche - 2, .y = haut - 1, .w = 322 - gauche, .h = bas - haut + 2};
     hd_ajouter(0, fond, fond, HD_MODE_FOND_PANNEAU, 1);
     return n;
 }
@@ -458,7 +458,7 @@ static int hd_premier_plan(const HdPlan *p) {
             hd_ajouter(n++, r, r, HD_MODE_TUILE, 1);
         }
     }
-    HdRect ecran = {0, 0, 320, 256};
+    HdRect ecran = {.w = 320, .h = 256};
     hd_ajouter(n++, ecran, ecran, HD_MODE_PAGE_TEXTE, 1);
     for (int i = 0; i < p->lettres; i++) {
         HdRect r = p->texte[i], s = r;
@@ -498,7 +498,7 @@ static int hd_comparer(const HdPlan *a, const HdPlan *b) {
     int pris[HD_MAX_RECTS] = {0};
     int superpose = a->scene == HD_INTERFACE;
     if (superpose) {
-        HdRect fond = {0, 0, 320, 256};
+        HdRect fond = {.w = 320, .h = 256};
         hd_ajouter(n++, fond, fond, HD_MODE_DECOR, 1);
     }
     if (a->scene == HD_CARTE) {

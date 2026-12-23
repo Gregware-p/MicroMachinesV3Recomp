@@ -55,7 +55,7 @@ void mmv3_hfr_begin_session(void) {
     invalid_options = 0;
 }
 
-int mmv3_hfr_apply(int netplay) {
+int mmv3_hfr_apply(int netplay, int has_title_gates) {
     if (invalid_options || (netplay && mmv3_hfr.mode != MMV3_HFR_OFF)) {
         fprintf(stderr, "High Frame Rate: invalid options or offline mod in netplay.\n");
         return 0;
@@ -64,11 +64,16 @@ int mmv3_hfr_apply(int netplay) {
     if (mmv3_hfr.mode >= MMV3_HFR_ALL) {
         /* Keep the PAL device clock unchanged. Two overlay signatures and
          * the race loop's entry/exit marker gate the extra CPU budget. */
-        if (psx_guest_cycle_scale_config() != 1 ||
-            !psx_guest_cycle_scale_ram_gate_add(0x8002cbf0, 4, UINT32_MAX, 0x00131400) ||
+        if (has_title_gates || psx_guest_cycle_scale_config() != 1) {
+            fprintf(stderr, "High Frame Rate: incompatible guest timing settings.\n");
+            return 0;
+        }
+        if (!psx_guest_cycle_scale_ram_gate_add(0x8002cbf0, 4, UINT32_MAX, 0x00131400) ||
             !psx_guest_cycle_scale_ram_gate_add(0x8004587c, 4, UINT32_MAX, 0x3c01800d) ||
             !psx_guest_cycle_scale_ram_gate_add(0x80013a50, 4, UINT32_MAX, 0x80010000)) {
-            fprintf(stderr, "High Frame Rate: incompatible guest timing settings.\n");
+            /* No prior gate was active. Undo even a partially installed set. */
+            psx_guest_cycle_scale_ram_gate_clear();
+            fprintf(stderr, "High Frame Rate: could not configure race timing.\n");
             return 0;
         }
         prior_batch = g_psx_gcs_batch;
