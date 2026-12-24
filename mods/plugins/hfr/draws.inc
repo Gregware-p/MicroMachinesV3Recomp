@@ -53,58 +53,61 @@ static int hd_match_rect(HdRect r, const HdScene *b, const int *used, int dx, in
     return match;
 }
 
-// Credits reserve IDs only for draws in front of the text. The other masks store an eight-bit
-// index.
-enum { HD_ID_MAX = 255, HD_MAX_DRAWS = HD_MAX_RECTS + HD_MAX_GLYPHS + 1 };
-
-_Static_assert(HD_MAX_DRAWS >= 2 * HD_MAX_RECTS + 2 * HD_MAX_BLOCKS + 1,
-               "Insufficient PAL draw pair capacity");
+// Each endpoint owns two channels (13-bit draw ID, sweep, canvas and motion flags).
+enum {
+    HD_DRAW_COLUMNS = 11,
+    HD_MAX_DRAWS = 2 * (HD_MAX_RECTS + HD_MAX_BLOCKS + HD_MAX_GLYPHS) + 9
+};
+_Static_assert(HD_MAX_DRAWS < 8192, "Menu draw ID overflow");
 
 typedef struct {
-    float values[6][4];
+    float values[HD_DRAW_COLUMNS][4];
 } HdDraw;
 
 static HdDraw hd_draws[HD_MAX_DRAWS];
 
 static void hd_add_draw(int i, HdRect r, HdRect s, int type, int shared_pattern) {
-    if ((unsigned)i >= HD_MAX_DRAWS) {
-        return;
-    }
+    if ((unsigned)i >= HD_MAX_DRAWS) return;
     hd_draws[i] = (HdDraw){{{r.x, r.y + r.dy, r.w, r.h},
                             {s.x, s.y + s.dy, s.w, s.h},
                             {r.u, r.v, r.du, r.dv},
                             {r.cx, r.cy, r.tp, type},
                             {r.r, r.g, r.b, shared_pattern},
-                            {r.tu, r.tv, r.source, 0}}};
+                            {r.tu, r.tv, r.tw, r.th},
+                            {s.tu, s.tv, s.tw, s.th},
+                            {r.source != hd.atlas, s.source != hd.atlas, r.blend, 0},
+                            {r.clip[0], r.clip[1], r.clip[2], r.clip[3]},
+                            {s.clip[0], s.clip[1], s.clip[2], s.clip[3]},
+                            {s.x, s.y + s.dy, s.w, s.h}}};
 }
 
 // Move only the ink over the current background. Clipping can change the glyph count between
 // frames. If a source is missing, fall back to moving the entire line without mixing the two
 // methods.
-static int hd_match_italics(const HdScene *a, const HdScene *b, HdRect r, HdRect s, int dx, int dy,
+static int hd_match_glyphs(const HdScene *a, const HdScene *b, HdRect r, HdRect s, int dx, int dy,
                             int *n) {
-    if ((!dx && !dy) || (!r.count && !s.count)) {
+    if (!r.count && !s.count) {
         return 0;
     }
     if (1 + a->n + b->n + a->block_count + b->block_count + a->glyph_count + b->glyph_count >
-        HD_ID_MAX) {
+        HD_MAX_DRAWS) {
         return 0;
     }
     int end = s.count > r.count;
     HdRect line = end ? s : r;
     const HdScene *p = end ? b : a;
     if (line.first < 0 || line.count <= 0 || line.count > p->glyph_count ||
-        line.first > p->glyph_count - line.count || *n > HD_ID_MAX - line.count) {
+        line.first > p->glyph_count - line.count || *n > HD_MAX_DRAWS - line.count) {
         return 0;
     }
-    const HdRect *glyph_count = p->glyphs + line.first;
+    const HdRect *glyphs = p->glyphs + line.first;
     for (int i = 0; i < line.count; i++) {
-        if (glyph_count[i].source != 3) {
+        if (!glyphs[i].source) {
             return 0;
         }
     }
     for (int i = 0; i < line.count; i++) {
-        HdRect x = glyph_count[i], y = x;
+        HdRect x = glyphs[i], y = x;
         if (end) {
             x.x -= dx;
             x.y -= dy;
@@ -112,7 +115,12 @@ static int hd_match_italics(const HdScene *a, const HdScene *b, HdRect r, HdRect
             y.x += dx;
             y.y += dy;
         }
-        hd_add_draw((*n)++, x, y, HD_MODE_INK, 1);
+        if (r.count == s.count && s.first >= 0 && s.first <= b->glyph_count - s.count &&
+            hd_same_pattern(x, b->glyphs[s.first + i])) {
+            // The far endpoint has its own palette, clipping and replacement.
+            y = b->glyphs[s.first + i];
+        }
+        hd_add_draw((*n)++, x, y, HD_MODE_CANVAS, 1);
     }
     return 1;
 }
@@ -245,7 +253,7 @@ static int hd_build_panel(const HdScene *a, const HdScene *b) {
         } else {
             r.x += x - y;
         }
-        hd_add_draw(n++, r, s, HD_MODE_INK, 1);
+        hd_add_draw(n++, r, s, HD_MODE_CANVAS, 1);
     }
     if (n == 1) {
         return 0;
@@ -401,7 +409,7 @@ static int hd_match_results(const HdScene *a, const HdScene *b, int n, int *movi
         if (dx || dy) {
             *moving = 1;
         }
-        if (!hd_match_italics(a, b, r, j >= 0 ? s : (HdRect){0}, dx, dy, &n)) {
+        if (!hd_match_glyphs(a, b, r, j >= 0 ? s : (HdRect){0}, dx, dy, &n)) {
             hd_add_block_pair(n++, r, s, dx, dy);
         }
     }
@@ -414,7 +422,7 @@ static int hd_match_results(const HdScene *a, const HdScene *b, int n, int *movi
             }
             r.x += x;
             r.y += y;
-            if (!hd_match_italics(a, b, (HdRect){0}, s, -x, -y, &n)) {
+            if (!hd_match_glyphs(a, b, (HdRect){0}, s, -x, -y, &n)) {
                 hd_add_block_pair(n++, r, s, -x, -y);
             }
             *moving = 1;
@@ -471,7 +479,7 @@ static int hd_foreground(const HdScene *p) {
 static int hd_has_blocks(const HdScene *a, const HdScene *b) {
     return a->results && b->results && !a->credits && !b->credits && a->results_background >= 0 &&
            b->results_background >= 0 && (a->block_count || b->block_count) &&
-           a->n + b->n + a->block_count + b->block_count <= HD_ID_MAX;
+           a->n + b->n + a->block_count + b->block_count <= HD_MAX_DRAWS;
 }
 
 static int hd_draw_mode(HdRect r, int overlaid, int block) {
@@ -484,9 +492,6 @@ static int hd_draw_mode(HdRect r, int overlaid, int block) {
     if (block || hd_is_card(r)) {
         return HD_MODE_BLOCK;
     }
-    if (r.cx == 1008 && r.cy == 137) {
-        return HD_MODE_SHADOW;
-    }
     return hd_is_text_line(r) ? HD_MODE_LINE : HD_MODE_TILE;
 }
 
@@ -496,6 +501,7 @@ static int hd_match_draws(const HdScene *a, const HdScene *b) {
     }
     int dx = 0, dy = 0, n = 0, moving = 0;
     int used[HD_MAX_RECTS] = {0};
+    int before[HD_MAX_RECTS] = {0};
     int overlaid = a->scene == HD_INTERFACE;
     if (overlaid) {
         HdRect background = {.w = 320, .h = 256};
@@ -523,6 +529,7 @@ static int hd_match_draws(const HdScene *a, const HdScene *b) {
         int type = hd_draw_mode(r, overlaid, block);
         if (j >= 0) {
             used[j] = 1;
+            before[j] = n;
             s = b->rect[j];
             if (hd_is_text_line(r)) {
                 // Offscreen glyphs have already been culled. Keep the longer line's extent
@@ -563,8 +570,23 @@ static int hd_match_draws(const HdScene *a, const HdScene *b) {
         if (s.x != r.x || s.y != r.y || s.w != r.w || s.h != r.h) {
             moving = 1;
         }
-        if (!hd_match_italics(a, b, r, j >= 0 ? s : (HdRect){0}, s.x - r.x, s.y - r.y, &n)) {
+        int first = n;
+        if (!hd_match_glyphs(a, b, r, j >= 0 ? s : (HdRect){0}, s.x - r.x, s.y - r.y, &n)) {
             hd_add_draw(n++, r, s, type, j >= 0 && (hd_is_text_line(r) || hd_same_pattern(r, s)));
+            if (j >= 0 && r.source && n <= HD_MAX_DRAWS) {
+                // The ground anchor can move without stretching the old pose.
+                // The visibility pass still needs the real new pose's extent.
+                HdRect actual = b->rect[j];
+                float *box = hd_draws[n - 1].values[10];
+                box[0] = actual.x;
+                box[1] = actual.y + actual.dy;
+                box[2] = actual.w;
+                box[3] = actual.h;
+            }
+        }
+        if (n > HD_MAX_DRAWS) return 0;
+        if (j < 0) {
+            for (int k = first; k < n; k++) hd_draws[k].values[7][3] = 2;
         }
     }
     for (int i = 0; i < b->n; ++i) {
@@ -593,8 +615,26 @@ static int hd_match_draws(const HdScene *a, const HdScene *b) {
                 continue;
             }
             int type = hd_draw_mode(s, overlaid, 0);
-            if (!hd_match_italics(a, b, (HdRect){0}, s, s.x - r.x, s.y - r.y, &n)) {
+            int first = n;
+            if (!hd_match_glyphs(a, b, (HdRect){0}, s, s.x - r.x, s.y - r.y, &n)) {
                 hd_add_draw(n++, r, s, type, 1);
+            }
+            if (n > HD_MAX_DRAWS) return 0;
+            for (int k = first; k < n; k++) hd_draws[k].values[7][3] = 1;
+            // Insert an incoming layer before its next matched neighbor.
+            // Appending a revealed map tile would cover the cars above it.
+            int next = i + 1;
+            while (next < b->n && !used[next]) ++next;
+            if (next < b->n) {
+                int insertion = before[next], pos = insertion;
+                for (int k = first; k < n; ++k, ++pos) {
+                    HdDraw item = hd_draws[k];
+                    memmove(hd_draws + pos + 1, hd_draws + pos, (k - pos) * sizeof item);
+                    hd_draws[pos] = item;
+                }
+                for (int k = next; k < b->n; k++) {
+                    if (used[k] && before[k] >= insertion) before[k] += n - first;
+                }
             }
         }
     }
@@ -603,5 +643,5 @@ static int hd_match_draws(const HdScene *a, const HdScene *b) {
         moving = total > n;
         n = total;
     }
-    return moving && n <= HD_ID_MAX ? n : 0;
+    return moving && n <= HD_MAX_DRAWS ? n : 0;
 }

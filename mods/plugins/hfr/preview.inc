@@ -9,6 +9,10 @@ void hd_toggle_preview(void) {
         return;
     }
     gl_renderer_invalidate_present();
+    // End the glyph run even if the view changes twice in one guest frame.
+    // Keep both backdrop views while the engine still owns a valid snapshot.
+    s_mmv3_title.valid = 0;
+    hd_reset_scenes();
     hd_native_preview = !hd_native_preview;
 }
 
@@ -17,68 +21,24 @@ typedef struct {
     int w, h;
 } HdSurface;
 
-static void hd_source_rect(int x, int y, int w, int h, int cx, int cy, int semi, float dy,
-                           const GpuHdTextureImage *image);
+static void hd_source_rect(const int *x, const int *y, int cx, int cy, int semi, float dy,
+                           const float *vertices);
+static void hd_flush_canvases(void);
+static void hd_reset_canvases(int page);
+static int hd_can_publish(int page);
 
-// The game may evict a texture before the next swap. Keep an immutable copy of each small
-// canvas, including its alpha channel.
-enum { HD_ATLAS = 4096 };
+// Only the renderer uses the FBOs. Pass the textures through the same ownership
+// transfers and GPU fences as the frames. A returned slot carries the older
+// endpoint, never the image still needed for the next pair.
+static HdSurface hd_canvas_pages[2], hd_canvas_slots[PT_MAX_SLOTS], hd_canvas_history;
 
-typedef struct {
-    uint64_t key, generation;
-    int x, y;
-} HdAtlasEntry;
-
-static struct {
-    GLuint tex;
-    int n, x, y, row_height;
-    HdAtlasEntry entries[512];
-} hd_atlas;
-
-static const HdAtlasEntry *hd_cache_canvas(const GpuHdTextureImage *im) {
-    for (int i = 0; i < hd_atlas.n; i++) {
-        HdAtlasEntry *c = hd_atlas.entries + i;
-        if (c->key == im->cache_key && c->generation == im->generation) {
-            return c;
-        }
-    }
-    int w = im->width, h = im->height;
-    if (!im->rgba || hd_atlas.n >= 512 || w <= 0 || h <= 0 || w > HD_ATLAS || h > HD_ATLAS ||
-        im->stride != 4u * (uint32_t)w || s_gl_max_dim < HD_ATLAS) {
-        return NULL;
-    }
-    if (hd_atlas.x + w > HD_ATLAS) {
-        hd_atlas.x = 0;
-        hd_atlas.y += hd_atlas.row_height;
-        hd_atlas.row_height = 0;
-    }
-    if (hd_atlas.y + h > HD_ATLAS) {
-        return NULL;
-    }
-    p_glActiveTexture(PSXGL_TEXTURE0 + 2);
-    if (!hd_atlas.tex) {
-        glGenTextures(1, &hd_atlas.tex);
-        glBindTexture(GL_TEXTURE_2D, hd_atlas.tex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, HD_ATLAS, HD_ATLAS, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                     NULL);
-    } else {
-        glBindTexture(GL_TEXTURE_2D, hd_atlas.tex);
-    }
-    glTexSubImage2D(GL_TEXTURE_2D, 0, hd_atlas.x, hd_atlas.y, w, h, GL_RGBA, GL_UNSIGNED_BYTE,
-                    im->rgba);
-    p_glActiveTexture(PSXGL_TEXTURE0);
-    HdAtlasEntry *c = &hd_atlas.entries[hd_atlas.n++];
-    *c = (HdAtlasEntry){im->cache_key, im->generation, hd_atlas.x, hd_atlas.y};
-    hd_atlas.x += w;
-    if (h > hd_atlas.row_height) {
-        hd_atlas.row_height = h;
-    }
-    return c;
+static void hd_exchange_canvas(HdSurface *a, HdSurface *b) {
+    HdSurface tmp = *a;
+    *a = *b;
+    *b = tmp;
 }
 
-static HdSurface hd_downscale, hd_logo, hd_backgrounds[PT_MAX_SLOTS];
+static HdSurface hd_downscale, hd_logo, hd_background_pages[2], hd_backgrounds[PT_MAX_SLOTS];
 static HdSurface hd_trophy_pages[2], hd_trophy_slots[PT_MAX_SLOTS];
 static int hd_logo_ready, hd_map_ready;
 
@@ -113,19 +73,20 @@ static int hd_surface(HdSurface *s, int w, int h) {
 static void hd_reset_map(void) {
     hd_map_ready = hd_logo_ready = 0;
     memset(&s_mmv3_map, 0, sizeof s_mmv3_map);
+    s_mmv3_title.valid = 0;
 }
 
 static void hd_close_preview(void) {
-    if (hd_atlas.tex) {
-        glDeleteTextures(1, &hd_atlas.tex);
-    }
-    memset(&hd_atlas, 0, sizeof hd_atlas);
+    hd_free_surface(&hd_canvas_history);
     hd_free_surface(&hd_downscale);
     hd_free_surface(&hd_logo);
     for (int i = 0; i < 2; ++i) {
+        hd_free_surface(&hd_canvas_pages[i]);
+        hd_free_surface(&hd_background_pages[i]);
         hd_free_surface(&hd_trophy_pages[i]);
     }
     for (int i = 0; i < PT_MAX_SLOTS; ++i) {
+        hd_free_surface(&hd_canvas_slots[i]);
         hd_free_surface(&hd_backgrounds[i]);
         hd_free_surface(&hd_trophy_slots[i]);
     }
@@ -217,13 +178,11 @@ static void hd_capture_downscale(int x, int y, int w, int h) {
 
 // Keep a clean background per slot. Sliding labels reveal the dimmed map even when they
 // uncover an entire line of text.
-static void hd_capture_background(int x, int y, int S) {
-    int i = pt_current();
-    if ((unsigned)i >= PT_MAX_SLOTS || s_hiw) {
-        return;
-    }
-    HdSurface *s = &hd_backgrounds[i];
-    if (hd_surface(s, 960, 768)) {
+static int hd_capture_background(int x, int y, int S) {
+    if (s_hiw || !s_hr_fbo || (y != 0 && y != 256)) return 0;
+    HdSurface *s = &hd_background_pages[y / 256];
+    int ok = hd_surface(s, 960, 768);
+    if (ok) {
         glDisable(GL_SCISSOR_TEST);
         p_glBindFramebuffer(PSXGL_READ_FRAMEBUFFER, s_hr_fbo);
         p_glBindFramebuffer(PSXGL_DRAW_FRAMEBUFFER, s->fbo);
@@ -231,4 +190,5 @@ static void hd_capture_background(int x, int y, int S) {
                             GL_COLOR_BUFFER_BIT, GL_LINEAR);
     }
     p_glBindFramebuffer(PSXGL_FRAMEBUFFER, 0);
+    return ok;
 }

@@ -22,8 +22,10 @@ bool inside(vec2 p) {
 }
 
 bool covered(vec2 p) {
-    ivec2 q=ivec2(clamp((p-screen.xy)*screen.zw,vec2(0.),vec2(319.,255.)));
-    return texelFetch(masks,q,0).r>0.;
+    ivec2 size=textureSize(masks,0);
+    vec2 local=(p-screen.xy)*screen.zw/vec2(320.,256.);
+    ivec2 q=clamp(ivec2(local*vec2(size)),ivec2(0),size-1);
+    return any(notEqual(texelFetch(masks,q,0).rg,vec2(0.)));
 }
 
 // The game crops the map in row pairs on the magnifier page. The rim rises while the magnified

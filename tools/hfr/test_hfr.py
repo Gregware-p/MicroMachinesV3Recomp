@@ -1,5 +1,6 @@
 """Disc-free checks. Run with python -B tools/hfr/test_hfr.py."""
 
+import json
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from prepare import (
     _segments,
     apply_edits,
     digest,
+    embed_shaders,
     prepare,
     prepare_package,
 )
@@ -119,6 +121,34 @@ class HighFrameRate(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mod_runtime.cpp"):
             prepare(runtime, build)
         self.assertFalse(build.exists())
+
+    def test_sprite_capture(self):
+        runtime = GAME / "psxrecomp/runtime/src"
+        prepare(runtime, self.folder)
+        output = self.folder / "src/gpu_gl_renderer.c"
+        renderer = output.read_text(encoding="utf-8")
+        self.assertIn('#include "backdrop.inc"', renderer)
+        self.assertIn("if (is_menu) hd_begin_page(dy);", renderer)
+        self.assertIn("hd_source_rect(xs, ys, clut_x, clut_y, semi, title_dy,", renderer)
+        self.assertIn("if (u_semipass == 3)", renderer)
+        self.assertLess(renderer.index("hd_flush_canvases();"),
+                        renderer.index("tex_batch_draw_passes(nverts, semi);"))
+        self.assertNotIn("hd_cache_canvas(", renderer)
+
+    def test_menu_shader_interface(self):
+        validator = shutil.which("glslangValidator")
+        if not validator:
+            self.skipTest("glslangValidator is required for offline GLSL linking")
+        # Link the exact shaders embedded by the build, including shared modes.
+        shaders = {}
+        for declaration in embed_shaders():
+            name, code = declaration.split(" = ", 1)
+            shaders[name.split()[-1]] = json.loads(code.rstrip().removesuffix(";"))
+        for name in ("layers.vert", "menus.frag", "interpolate.frag"):
+            (self.folder / name).write_text(shaders[Path(name).stem], encoding="utf-8")
+        subprocess.run([validator, "-l", "layers.vert", "menus.frag"],
+                       cwd=self.folder, check=True)
+        subprocess.run([validator, "interpolate.frag"], cwd=self.folder, check=True)
 
     def test_configure_twice(self):
         runtime = GAME / "psxrecomp/runtime/src"

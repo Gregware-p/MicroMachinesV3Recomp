@@ -5,7 +5,8 @@ uniform vec4 frame;
 uniform float phase;
 uniform int pass_index;
 out vec2 point;
-flat out vec4 start, end, pattern, palette, modulation, sprite_source;
+flat out vec4 start, end, pattern, palette, modulation, canvas, clip_box;
+flat out ivec2 sampling;
 flat out float draw_id;
 vec4 row(int row) {
     return texelFetch(draws, ivec2(row,gl_VertexID/6), 0);
@@ -19,15 +20,24 @@ void main() {
     pattern = row(2);
     palette = row(3);
     modulation = row(4);
-    sprite_source = row(5);
+    bool last = pass_index == 1 && phase > .5;
+    canvas = row(last ? 6 : 5);
+    clip_box = row(last ? 9 : 8);
+    vec4 flags = row(7);
+    sampling = ivec2(last ? flags.y : flags.x, flags.z);
     draw_id = float(gl_VertexID/6 + 1);
-    vec4 rectangle = mix(start, end, phase);
-    // Filtering may extend one output pixel beyond the canvas. Expand only the test area,
-    // keeping the silhouette's position and size.
-    if (int(palette.w)==HD_MODE_LABEL) point+=(2.*point-1.)/(frame.zw*rectangle.zw);
-    if (pass_index!=0 && int(palette.w)==HD_MODE_CANVAS && palette.x==832. && sprite_source.z==2.)
-        point+=(2.*point-1.)*(.5+1./frame.zw)/rectangle.zw;
+    vec4 rectangle = last ? row(10) : mix(start, end, phase);
+    // Extrapolated positions exist only for the intermediate draws.
+    if (pass_index==1 && int(flags.w)==(last ? 2 : 1)) rectangle=vec4(-1.);
+    if (pass_index==3) {
+        // Include every intermediate position, even if the endpoints do not
+        // overlap. Allow one display pixel for the original edge filter.
+        vec2 lo=min(start.xy,end.xy)-1./frame.zw;
+        vec2 hi=max(start.xy+start.zw,end.xy+end.zw)+1./frame.zw;
+        rectangle=start==end ? vec4(-1.) : vec4(lo,hi-lo);
+    }
+    if (pass_index==4) rectangle=vec4(0.,0.,dimensions);
     vec2 p = (rectangle.xy + point * rectangle.zw) / dimensions;
-    if (pass_index==0) p.y = 1.-p.y;
+    if (pass_index!=1 && pass_index!=3) p.y = 1.-p.y;
     gl_Position = vec4(p*2.-1.,0.,1.);
 }

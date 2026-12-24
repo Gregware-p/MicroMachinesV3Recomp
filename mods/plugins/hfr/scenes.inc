@@ -21,7 +21,9 @@ enum { HD_MAX_RECTS = 240, HD_MAX_BLOCKS = 64, HD_MAX_GLYPHS = 512 };
 typedef struct {
     int x, y, w, h, u, v, du, dv, cx, cy, tp;
     float r, g, b;
-    int source, tu, tv;
+    GLuint source;
+    int tu, tv, tw, th, blend;
+    int clip[4];
     float dy;
     int first, count;
 } HdRect;
@@ -47,6 +49,7 @@ typedef struct {
     HdRect glyphs[HD_MAX_GLYPHS];
     int glyph_count;
     unsigned atlas;
+    int incomplete, background;
     int model_type, faces, star, foreground_count;
     HdRect labels[24];
     HdVolume volume;
@@ -56,7 +59,7 @@ typedef struct {
 } HdScene;
 
 static HdScene hd_pages[2], *hd_pending_scene;
-static HdRect *hd_target_rect;
+static HdRect *hd_target_rect, *hd_second_triangle;
 static int hd_trophy_landed;
 static uint32_t hd_generation;
 static HdCar hd_aux_car;
@@ -67,6 +70,10 @@ static struct {
 } *hd_scene_slots;
 
 static void hd_begin_scene(HdScene *p, int scene) {
+    if (p == hd_pages || p == hd_pages + 1) {
+        hd_reset_canvases(p == hd_pages + 1);
+    }
+    p->incomplete = p->background = 0;
     p->scene = scene;
     p->n = p->portraits = p->results_stage = p->isolated = 0;
     p->results = p->results_background = p->block_count = p->credits = 0;
@@ -99,6 +106,8 @@ static void hd_reset_scenes(void) {
 
 static void hd_begin_page(int y) {
     hd_begin_scene(&hd_pages[y / 256], HD_INTERFACE);
+    hd_pages[y / 256].background = hd_capture_background(640, y, s_hr_scale);
+    if (!hd_pages[y / 256].background) hd_pages[y / 256].incomplete = 1;
     // The next draw reads the magnifier's auxiliary page.
     hd_pages[y / 256].large_car = hd_aux_car;
     hd_aux_car = (HdCar){0};
@@ -278,8 +287,12 @@ static int hd_is_text_line(HdRect r) {
 
 // Measure motion from the line. Preserve the original canvas order separately even when the
 // line is clipped.
-static void hd_record_italic(HdScene *p, HdRect *r) {
-    if (r->h != 18 || !hd_is_text_line(*r) || p->credits || p->glyph_count >= HD_MAX_GLYPHS) {
+static void hd_record_glyph(HdScene *p, HdRect *r) {
+    if (!hd_is_text_line(*r) || p->credits) {
+        return;
+    }
+    if (p->glyph_count >= HD_MAX_GLYPHS) {
+        p->incomplete = 1;
         return;
     }
     r->first = p->glyph_count;
@@ -315,22 +328,6 @@ static void hd_dim_scene(HdScene *p) {
 static int hd_is_stat(HdRect r) {
     return r.cx == 320 && ((r.cy == 1 && r.h == 18) || (r.cy == 2 && r.h == 12)) && r.y >= 64 &&
            r.y < 144;
-}
-
-static int hd_needs_vram(const HdScene *p) {
-    if (p->scene != HD_INTERFACE) {
-        return p->scene != HD_LANGUAGE;
-    }
-    for (int i = 0; i < p->n; i++) {
-        HdRect r = p->rect[i];
-        if (r.source == 1) {
-            return 1;
-        }
-        if (r.cx == 64 && r.cy == 265 && r.w == 128) {
-            return 1;
-        }
-    }
-    return 0;
 }
 
 // The game draws the results before the banner. Keep both ends of each line, including
@@ -369,7 +366,7 @@ static void hd_record_block(HdScene *p, HdRect r, int page) {
         // Multiple standings rows may start and end with the same glyphs. Keep the entire
         // sequence of patterns and advances.
         int pattern = (r.tp & 255) * 65536 + (r.v & 255) * 256 + (r.u & 255);
-        hd_record_italic(p, &r);
+        hd_record_glyph(p, &r);
         if (p->block_count) {
             HdRect *f = &p->blocks[p->block_count - 1];
             if (f->cx < 0 && r.x >= f->x && r.x + r.w <= f->x + f->w && r.y >= f->y &&
@@ -407,7 +404,7 @@ static void hd_record_block(HdScene *p, HdRect r, int page) {
 
 static void hd_rect(int x, int y, int w, int h, int u, int v, int u1, int v1, int cx, int cy,
                     int tp) {
-    hd_target_rect = NULL;
+    hd_target_rect = hd_second_triangle = NULL;
     int page = s_area_y1 >= 256;
     HdScene *p = &hd_pages[page];
     HdRect r = {.x = x,
@@ -439,11 +436,8 @@ static void hd_rect(int x, int y, int w, int h, int u, int v, int u1, int v1, in
         }
         x -= 640;
         r.x = x;
-        // As a photo leaves the frame, the game may replace its two triangles with a
-        // rectangle. The filmstrip already includes it.
-        if (cx == 0 && cy == 0 && w == 95 && h == 127) {
-            return;
-        }
+        // Keep photos and film rails as separate layers, including when
+        // the game changes a clipped photo from a quad to a rectangle.
         // Buttons have a flat section, sometimes zero rows high, followed by corners and edges
         // tiled in units of eight. Move the button once even if the cursor changes the tile
         // colors.
@@ -536,12 +530,10 @@ static void hd_rect(int x, int y, int w, int h, int u, int v, int u1, int v1, in
         // Keep each glyph canvas before merging the line.
         HdRect *label = &p->labels[p->foreground_count++];
         *label = r;
-        if (hd_is_text_line(r)) {
-            hd_target_rect = label;
-        }
+        hd_target_rect = label;
     }
     if (!hd_target_rect && (p->scene == HD_INTERFACE || p->scene == HD_TRACK_MENU)) {
-        hd_record_italic(p, &r);
+        hd_record_glyph(p, &r);
     }
     // Keep the shared frame for matching and preserve the game's advances.
     if ((p->scene == HD_TRACK_MENU || p->scene == HD_INTERFACE) && hd_is_text_line(r) && p->n) {
@@ -562,11 +554,11 @@ static void hd_rect(int x, int y, int w, int h, int u, int v, int u1, int v1, in
         p->n = 0;
         return;
     }
-    if (p->scene == HD_INTERFACE && cx >= 0 && !hd_is_text_line(r) &&
-        !(cx == 64 && cy == 265 && w == 128)) {
-        hd_target_rect = &p->rect[p->n];
-    }
-    if (cx == 832 && !hd_is_text_line(r) && !hd_is_card(r) && !hd_target_rect) {
+    // A saved map tile, card or panel is a composite of several draws. Keep
+    // its finished pixels. All individual sprites use the actual GL batch.
+    int composite = p->scene == HD_BACKGROUND || p->scene == HD_LANGUAGE ||
+                    hd_is_card(r) || (cx == 704 && cy == 256);
+    if (!hd_target_rect && cx >= 0 && !composite) {
         hd_target_rect = &p->rect[p->n];
     }
     p->rect[p->n++] = r;
@@ -604,8 +596,19 @@ static void hd_submit_scene(int slot, int race) {
     hd_trophy_landed = !race && p && p->scene == HD_TROPHY && p->volume.bottom >= 185;
     if (race) {
         hd_pages[0].scene = hd_pages[1].scene = HD_NONE;
-    } else if (p && s_vram) {
+    } else if (p && (p->incomplete || (p->faces && !s_vram) ||
+                     !hd_can_publish((int)(p - hd_pages)))) {
+        // Drop only this interpolation pair. The next page starts fresh.
+        hd_scene_slots[slot].scene_data.incomplete = 1;
+        p->scene = HD_NONE;
+    } else if (p) {
         int page = (int)(p - hd_pages);
+        if (p->background) {
+            hd_exchange_canvas(&hd_background_pages[page], &hd_backgrounds[slot]);
+        }
+        if (p->atlas) {
+            hd_exchange_canvas(&hd_canvas_pages[page], &hd_canvas_slots[slot]);
+        }
         if (p->scene == HD_TRACK_MENU && p->results && !p->faces) {
             if (p->credits == 3 || p->results_background == 1) {
                 hd_submit_trophy(page, slot);
@@ -627,9 +630,10 @@ static void hd_submit_scene(int slot, int race) {
         }
         /* The private mirror is stable here. The consumer must never fetch a palette from a
          * page being drawn. */
-        if (hd_needs_vram(p)) {
+        if (p->faces) {
             memcpy(hd_scene_slots[slot].pixels, s_vram, sizeof hd_scene_slots[slot].pixels);
         }
         p->scene = HD_NONE;
     }
+    hd_target_rect = hd_second_triangle = NULL;
 }

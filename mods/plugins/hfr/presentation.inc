@@ -38,9 +38,9 @@ static void hd_publish(int slot) {
 
 static struct {
     GLuint program, interpolation, menu, layer_textures[5], vao, fbo;
-    GLuint image[2], flow[5];
+    GLuint image[2], flow[5], mipmapped;
     GLuint volumes, faces, mesh_texture, atlas;
-    int duplicate, results, credits_scroll, masks;
+    int duplicate, results, credits_scroll, masks, mask_width, mask_height;
     int width, height, flow_width, flow_height, multiple, previous_scene, error, native_preview,
         map_ready, reference;
     HdClock clock;
@@ -123,8 +123,7 @@ fail:
 
 static void hd_texture(GLuint id, int w, int h, int image) {
     glBindTexture(GL_TEXTURE_2D, id);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
-                    image == 1 ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F); /* CLAMP_TO_EDGE */
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
@@ -177,7 +176,19 @@ static void hd_set_contours(const HdScene *a, const HdScene *b) {
     p_glUniform2f(axis, (float)(b->ly + b->lh) / hd.height, 64.f * hd.height / b->lh);
 }
 
+// Only motion estimation reads levels above zero. Menu layers use level
+// zero even when the preceding pair used optical flow.
+static void hd_mipmap(GLuint image) {
+    glBindTexture(GL_TEXTURE_2D, image);
+    p_glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST);
+}
+
 static void hd_compute_flow(GLuint a, GLuint b, int w, int h, int cw, int ch, const float zone[4]) {
+    p_glActiveTexture(PSXGL_TEXTURE0);
+    if (hd.mipmapped != a) hd_mipmap(a);
+    hd_mipmap(b);
+    hd.mipmapped = b;
     p_glBindFramebuffer_raw(PSXGL_DRAW_FRAMEBUFFER, hd.fbo);
     p_glUseProgram(hd.program);
     hd_zone(hd.program, zone);
@@ -225,6 +236,7 @@ static int hd_resize(int w, int h) {
     }
     p_glActiveTexture(PSXGL_TEXTURE0);
     if (w != hd.width || h != hd.height) {
+        hd.mipmapped = 0;
         hd.flow_width = cw;
         hd.flow_height = ch;
         hd.width = w;
@@ -262,28 +274,19 @@ static int hd_draw_phase(const HdScene *p, const HdFramePair *pair, float phase,
         p_glUseProgram(hd.menu);
         glViewport(p->lx, p->ly, p->lw, p->lh);
         glClear(GL_COLOR_BUFFER_BIT);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         if (hd.credits_scroll) {
             float difference = .5f * ((hd.credits_scroll > 0) - phase);
             p_glUniform1f(p_glGetUniformLocation(hd.menu, "phase"), difference);
-            glDrawArrays(GL_TRIANGLES, 6 * hd.masks, 6 * (1 + p->glyph_count));
+            hd_draw_layers(hd.masks, 1 + p->glyph_count);
         } else {
             p_glUniform1f(p_glGetUniformLocation(hd.menu, "phase"), phase);
-            // Additive glyphs use the collection panel's blend mode. Preserve their position
-            // between layers.
-            for (int i = 0; i < menu_layers;) {
-                int ink = hd_draws[i].values[3][3] == HD_MODE_INK;
-                int done = i + 1;
-                while (done < menu_layers && (hd_draws[done].values[3][3] == HD_MODE_INK) == ink) {
-                    ++done;
-                }
-                glBlendFunc(ink ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                glDrawArrays(GL_TRIANGLES, i * 6, (done - i) * 6);
-                i = done;
-            }
+            hd_draw_layers(0, menu_layers);
+            // Preserve postprocessing on stationary pixels. Reconstruct
+            // everything inside the sweep, including newly revealed areas.
+            p_glUniform1i(p_glGetUniformLocation(hd.menu, "pass_index"), 4);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
+            p_glUniform1i(p_glGetUniformLocation(hd.menu, "pass_index"), 0);
         }
-        glDisable(GL_BLEND);
     }
     if (scene == HD_RACE || pair->volume) {
         p_glUseProgram(hd.interpolation);
@@ -295,10 +298,7 @@ static int hd_draw_phase(const HdScene *p, const HdFramePair *pair, float phase,
         p_glUseProgram(hd.menu);
         glViewport(p->lx, p->ly, p->lw, p->lh);
         p_glUniform1f(p_glGetUniformLocation(hd.menu, "phase"), phase);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        glDrawArrays(GL_TRIANGLES, 0, 6 * panel);
-        glDisable(GL_BLEND);
+        hd_draw_layers(0, panel);
     }
     if (faces && !hd_draw_faces(p, faces, phase, menu_layers)) {
         hd.clock.next_ns = 0;
@@ -311,7 +311,7 @@ static int hd_draw_phase(const HdScene *p, const HdFramePair *pair, float phase,
         p_glUseProgram(hd.menu);
         hd_bind_texture(hd.menu, 8, "atlas", hd.atlas);
         p_glUniform1f(p_glGetUniformLocation(hd.menu, "phase"), 0.f);
-        glDrawArrays(GL_TRIANGLES, 0, 6 * label_count);
+        hd_draw_layers(0, label_count);
     }
     return 1;
 }
@@ -396,10 +396,8 @@ static int hd_prepare_motion(int slot, const HdScene *p, int scene, GLuint a, GL
         drop = 0;
     }
     if (pair->volume && scene == HD_TROPHY &&
-        !hd_prepare_menu(slot, hd_occlusions(&hd_previous_scene, drop ? NULL : p), a, b)) {
-        hd.clock.next_ns = 0;
-        hd.error = 1;
-        return 0;
+        !hd_prepare_menu(slot, hd_occlusions(&hd_previous_scene, drop ? NULL : p), a, b, 0)) {
+        return -1;
     }
     if (scene == HD_RACE || pair->volume) {
         if (!zoom && !drop) {
@@ -454,7 +452,7 @@ static void hd_interpolate_frames(int slot, int w, int h) {
         hd_previous_scene = (HdScene){0};
     }
     HdScene *p = &hd_scene_slots[slot].scene_data;
-    hd.atlas = p->atlas ? p->atlas : hd_previous_scene.atlas;
+    hd.atlas = hd_previous_scene.atlas;
     int scene = hd_slots[slot].race ? HD_RACE : hd.menu ? p->scene : HD_NONE;
     if ((hd_slots[slot].race && !mmv3_hfr.races) || (!hd_slots[slot].race && !mmv3_hfr.menus)) {
         hd.previous_scene = HD_NONE;
@@ -462,7 +460,7 @@ static void hd_interpolate_frames(int slot, int w, int h) {
         return;
     }
     hd.duplicate =
-        !scene && hd.previous_scene == HD_INTERFACE &&
+        !scene && !p->incomplete && hd.previous_scene == HD_INTERFACE &&
         hd_previous_scene.model_type == HD_MAGNIFIER && hd_slots[slot].pal - hd.pal == 1 &&
         hd.native_preview == hd_slots[slot].native_preview && w == hd.width && h == hd.height;
     if (hd.duplicate) {
@@ -487,9 +485,7 @@ static void hd_interpolate_frames(int slot, int w, int h) {
     GLuint a = hd.image[0], b = hd.image[1];
     glBindTexture(GL_TEXTURE_2D, b);
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
-    // GL_LINEAR_MIPMAP_NEAREST requires a complete pyramid on first use even if the menu
-    // shader samples only level zero.
-    p_glGenerateMipmap(GL_TEXTURE_2D);
+    if (hd.mipmapped == b) hd.mipmapped = 0;
     hd.image[0] = b;
     hd.image[1] = a;
     int zoom = 0, duration = 1;
@@ -539,18 +535,27 @@ static void hd_interpolate_frames(int slot, int w, int h) {
         return;
     }
     int panel = hd_prepare_motion(slot, p, scene, a, b, &pair, zoom, collection);
-    if (hd.error) {
+    if (hd.error || panel < 0) {
+        hd.previous_scene = HD_NONE;
+        hd.clock.next_ns = 0;
         goto done;
     }
     if (scene != HD_RACE) {
         hd_previous_scene = *p;
+        if (p->atlas) {
+            // The rendering context may reuse this slot after our return
+            // fence. Keep the new endpoint and return the older one.
+            hd_exchange_canvas(&hd_canvas_history, &hd_canvas_slots[slot]);
+        }
     }
     if (pair.label_count) {
         hd_upload_draws(slot, pair.label_count, a, b);
     } else if (pair.menu_layers || panel) {
-        if (!hd_prepare_menu(slot, pair.menu_layers + panel, hd.credits_scroll ? b : a, b)) {
+        int sprites = !panel && !pair.volume && !pair.faces && !hd.credits_scroll;
+        if (!hd_prepare_menu(slot, pair.menu_layers + panel, hd.credits_scroll ? b : a, b, sprites)) {
+            hd.credits_scroll = 0;
+            hd.previous_scene = HD_NONE;
             hd.clock.next_ns = 0;
-            hd.error = 1;
             goto done;
         }
         if (panel) {
@@ -587,10 +592,7 @@ static void hd_finish_credits(int slot) {
         p_glUseProgram(hd.menu);
         glViewport(p->lx, p->ly, p->lw, p->lh);
         p_glUniform1f(p_glGetUniformLocation(hd.menu, "phase"), hd.credits_scroll < 0 ? -.5f : 0.f);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDrawArrays(GL_TRIANGLES, 6 * hd.masks, 6 * (1 + p->glyph_count));
-        glDisable(GL_BLEND);
+        hd_draw_layers(hd.masks, 1 + p->glyph_count);
         p_glUseProgram(0);
         hd_osd_blit(slot);
     }
