@@ -1,4 +1,4 @@
-# Smoke test of a published Windows kit on a clean Windows runner, without a disc.
+# Smoke test of a Windows kit (published, or from a Setup kit run) on a clean Windows runner, without a disc.
 # It checks what can run before the player's own disc is needed: the zip unpacks,
 # the setup host starts (its DLLs load), the emitters and the CLI run, the portable
 # toolchain installs, and generate stops cleanly at the missing disc. It cannot
@@ -10,11 +10,16 @@ on:
     inputs:
       tag:
         description: "Release tag whose Windows kit to test"
-        required: true
-        default: "v0.1.0"
+        required: false
+        default: ""
+      run:
+        description: "Or: a Setup kit run id, to test its Windows kit before it is published"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   smoke:
@@ -26,9 +31,14 @@ jobs:
       - name: Download and unpack the kit
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          RUN: ${{ inputs.run }}
         run: |
-          gh release download "${{ inputs.tag }}" --repo "${{ github.repository }}" --pattern "*windows-x64.zip" --dir dl
-          $zip = Get-ChildItem dl\*.zip | Select-Object -First 1
+          if ($env:RUN) { gh run download $env:RUN --repo $env:REPO --pattern "*windows-x64*" --dir dl }
+          else { gh release download $env:TAG --repo $env:REPO --pattern "*windows-x64.zip" --dir dl }
+          if ($LASTEXITCODE -ne 0) { throw "kit download failed ($LASTEXITCODE)" }
+          $zip = Get-ChildItem dl -Recurse -Filter *.zip | Select-Object -First 1
           "kit: $($zip.Name) $($zip.Length) bytes"
           Expand-Archive $zip.FullName -DestinationPath kit
           Get-ChildItem kit | Select-Object Name, Length | Format-Table -AutoSize
@@ -56,6 +66,25 @@ jobs:
             "${e}: exit code $($p.ExitCode)"
             # 0xC0000135 missing DLL, 0xC0000139 entry point not found, 0xC000007B bad image
             if (@(-1073741515, -1073741511, -1073741701) -contains $p.ExitCode) { throw "$e cannot start ($($p.ExitCode))" }
+          }
+
+      - name: HD texture pack tool runs (made-up texture)
+        working-directory: kit
+        run: |
+          # kits before 0.10.0 do not have it
+          if (Test-Path tools\assets\selftest_hdpack.py) {
+            python tools\assets\selftest_hdpack.py
+            if ($LASTEXITCODE -ne 0) { throw "HD texture pack tool failed ($LASTEXITCODE)" }
+            # Kits before 0.11.0 cannot download Real-ESRGAN.
+            if (Select-String -Path tools\assets\selftest_hdpack.py -Pattern "--ai" -Quiet) {
+              python tools\assets\selftest_hdpack.py --ai
+              if ($LASTEXITCODE -ne 0) { throw "HD texture pack tool, pass 2, failed ($LASTEXITCODE)" }
+            }
+          } else { "no HD texture pack tool in this kit" }
+          # As the launcher runs it: stdin held open, then a cancel (kits since 0.11.1).
+          if (Test-Path tools\assets\selftest_launcher.py) {
+            python tools\assets\selftest_launcher.py
+            if ($LASTEXITCODE -ne 0) { throw "HD texture pack tool, launcher mode, failed ($LASTEXITCODE)" }
           }
 
       - name: Overlay toolchain stages and its emitter starts (as rebuild does)
@@ -99,3 +128,23 @@ jobs:
           if (Select-String -Path generate.txt -Pattern "Traceback" -Quiet) { throw "generate crashed instead of reporting the missing disc" }
           if (-not (Select-String -Path generate.txt -Pattern "source not found" -Quiet)) { throw "generate did not report the missing disc" }
           exit 0
+
+  linux-hd-tool:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download and unpack the Linux kit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          RUN: ${{ inputs.run }}
+        run: |
+          if [ -n "$RUN" ]; then gh run download "$RUN" --repo "$REPO" --pattern "*linux-x64*" --dir dl
+          else gh release download "$TAG" --repo "$REPO" --pattern "*linux-x64.zip" --dir dl; fi
+          unzip -q "$(find dl -name '*.zip' | head -1)" -d kit
+      - name: HD texture pack tool runs (made-up texture)
+        working-directory: kit
+        run: |
+          python3 tools/assets/selftest_hdpack.py
+          if grep -q -- --ai tools/assets/selftest_hdpack.py; then python3 tools/assets/selftest_hdpack.py --ai; fi
+          if [ -f tools/assets/selftest_launcher.py ]; then python3 tools/assets/selftest_launcher.py; fi

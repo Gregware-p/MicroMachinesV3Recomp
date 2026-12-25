@@ -1,0 +1,62 @@
+# shared from BenGlut/DragonBallFinalBoutRecomp@fd475ff, v1. Copy it as it is; ask for changes there.
+# Quick checks without a build and without game data: the repository's files (tools/checks.py), the new commits (tools/hooks/pre-push),
+# and the tools a launcher starts (tools/assets/selftest_*.py). macOS only by hand, with the box ticked: GitHub has few of these machines.
+name: Checks
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: "Also test the tools on macOS"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repository:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Files, links, pins and version
+        run: python3 tools/checks.py
+      - name: Addresses and trailers of the new commits
+        if: always() && github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # --first-parent: the commits inside a merged pull request belong to their author
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then tools/hooks/pre-push --range --first-parent "$BEFORE..HEAD"
+          else tools/hooks/pre-push --range -1 HEAD; fi
+
+  tools:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.macos && '["windows-2022", "ubuntu-24.04", "macos-15"]' || '["windows-2022", "ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Self-tests, started the way a launcher does
+        run: |
+          shopt -s nullglob; bad=0
+          for t in tools/assets/selftest_*.py; do echo "== $t"; python "$t" || bad=1; done
+          exit $bad

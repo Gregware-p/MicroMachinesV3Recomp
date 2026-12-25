@@ -1,0 +1,71 @@
+--- a/interrupts.c
++++ b/interrupts.c
+@@ -41,8 +41,9 @@
+ #include "debug_server.h"
+ #include "event_ring.h"
+ #include "lockstep.h"
+ #include "psx_cycles.h"
++#include "mmv3_hfr.h"
+ #include "psx_cycle_freeze.h"
+ #include "psx_scheduler.h"
+ #include "psx_video_timing.h"
+ #include "spu.h"
+@@ -189,13 +190,25 @@
+      * read before any interrupt activity would show a stale bit. */
+     psx_irq_refresh_cause_ip2();
+ }
+
++/* MMV3 polls the controllers at IRQ entry. The timer callback can
++ * acknowledge a new VBlank without returning through that poll. Give
++ * the new edge its own entry after the outermost handler returns.
++ * Both the scheduler and GPU signal the same edge, so use one latch.
++ * Only the emulation thread touches it. Device clocks never stop. */
++static int mmv3_pending_pad_irq;
++
+ /* Central IRQ-raise choke point. All device sources call this to set their
+  * I_STAT bit so the device-event ring sees every raise from one place with the
+  * exact guest cycle. */
+ void psx_irq_raise(uint32_t bit, uint32_t detail)
+ {
++    if (bit == IRQ_VBLANK && mmv3_hfr.mode >= MMV3_HFR_ALL &&
++        PSX_GCS_ACTIVE() && psx_get_in_exception() && (i_mask & (1u << IRQ_VBLANK))) {
++        mmv3_pending_pad_irq = 1;
++        return;
++    }
+     i_stat |= (1u << bit);
+     psx_irq_refresh_cause_ip2();
+     device_trace_note(bit, detail);
+ }
+@@ -943,8 +956,9 @@
+     psx_observation_wait_active = 0;
+ #endif
+     dispatch_count = 0;
+     in_exception = 0;
++    mmv3_pending_pad_irq = 0;
+     exception_nest_depth = 0;
+     s_changethread_in_handler_switch = 0;
+     g_psx_dispatch_depth = 0;
+     total_checks = 0;
+@@ -1023,8 +1037,9 @@
+      * delivered VBlank on opposite CD54↔CDA0 edges (cyc±3 / core fork). Legacy
+      * 8-byte IRQ sections still set csv=0 in boot_state_load. */
+     dispatch_count = 0;
+     in_exception = 0;
++    mmv3_pending_pad_irq = 0;
+     exception_nest_depth = 0;
+     s_changethread_in_handler_switch = 0;
+     last_sio_seq_seen = sio_get_seq();
+     last_sio_progress_cycle = psx_get_cycle_count();
+@@ -2237,8 +2252,12 @@
+
+     /* Nested delivery: a level-2 exit must leave level-1 flagged. */
+     in_exception = prev_in_exception;
+     if (exception_nest_depth > 0) exception_nest_depth--;
++    if (!in_exception && mmv3_pending_pad_irq) {
++        mmv3_pending_pad_irq = 0;
++        psx_irq_raise(IRQ_VBLANK, 0);
++    }
+
+     /* Adaptive cooldown: if the handler acknowledged the interrupt (cleared
+      * some I_STAT bits), the interrupt won't immediately re-fire and we need
+      * no cooldown.  If I_STAT is unchanged (no handler claimed the interrupt),

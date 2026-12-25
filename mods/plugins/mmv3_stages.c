@@ -9,7 +9,10 @@
  * The group list can only lay out 6 rows, so the secret page reuses rows 0..2 (BEGINNERS, TRICKY,
  * DIFFICULT, all won by then) and keeps rows 3..5 (ADVANCED, MASTERS, ROCK HARD). Both executables carry
  * their own copy of the ladder library (FRONTEND for the group list, MICRO for the races); the plugin
- * wraps both copies: group size, group name, race -> track, read / write / reset of a race result.
+ * wraps both copies: group size, group name, read / write / reset of a race result. The race -> track and
+ * the AI speed lookups belong to the ladder core (mmv3_ladder.c, required package mmv3.ladder): this plugin
+ * registers filters with it (track_filter, speed_filter) and a foreign handler for the two addresses
+ * the ladder shares with stages functions of another language.
  * The game keeps the group ROW in G+0x2958 everywhere, so a secret group is "row 0..2 while the page
  * is secret". Per-race AI speeds are read straight from a table by row; the plugin makes a secret
  * race read the ROCK HARD row.
@@ -32,11 +35,12 @@
 
 #include "cpu_state.h"
 #include "func_override.h"
+#include "mmv3_ladder.h"
 #include "mod_plugins.h"
 #include "psx_netplay.h"
 
-enum { F_SIZE, F_NAME, F_READ, F_WRITE, F_TRACK, F_RESET, F_SPEED, N_FN };
-static const char* const k_fn_names[N_FN] = {"size", "name", "read", "write", "track", "reset", "speed"};
+enum { F_SIZE, F_NAME, F_READ, F_WRITE, F_RESET, N_FN };
+static const char* const k_fn_names[N_FN] = {"size", "name", "read", "write", "reset"};
 
 typedef struct {
     uint32_t addr;
@@ -64,9 +68,7 @@ static const Site k_sites[] = {
         [F_NAME] = {0x800189F8u, {0x3C02800Cu, 0x8C42A404u, 0x00000000u, 0x90430070u}, 0x64u, 0x0C006225u},
         [F_READ] = {0x80018A48u, {0x27BDFFE8u, 0xAFB00010u, 0x00808021u, 0x00A02021u}, 0x14u, 0x0C006225u},
         [F_WRITE] = {0x80018B00u, {0x27BDFFE0u, 0xAFB00010u, 0x00808021u, 0xAFB10014u}, 0x1Cu, 0x0C006225u},
-        [F_TRACK] = {0x80018910u, {0x3C03800Cu, 0x8C63A404u, 0x27BDFFE8u, 0xAFBF0014u}, 0x14u, 0x90642958u},
         [F_RESET] = {0x80018E64u, {0x3C04800Cu, 0x8C84A404u, 0x27BDFFD8u, 0xAFBF0024u}, 0x1Cu, 0x9083295Bu},
-        [F_SPEED] = {0x800228B8u, {0x27BDFFD0u, 0xAFBF0028u, 0xAFB30024u, 0xAFB20020u}, 0x1Cu, 0x0C007594u},
     }},
     {"FRA", "FE", 0x801AEA88u, {
         [F_SIZE] = {0x80156270u, {0x3C02801Bu, 0x8C42EA88u, 0x00000000u, 0x90430070u}, 0xDCu, 0x90642958u},
@@ -79,9 +81,7 @@ static const Site k_sites[] = {
         [F_NAME] = {0x80018AB8u, {0x3C02800Cu, 0x8C42A4C8u, 0x00000000u, 0x90430070u}, 0x64u, 0x0C006255u},
         [F_READ] = {0x80018B08u, {0x27BDFFE8u, 0xAFB00010u, 0x00808021u, 0x00A02021u}, 0x14u, 0x0C006255u},
         [F_WRITE] = {0x80018BC0u, {0x27BDFFE0u, 0xAFB00010u, 0x00808021u, 0xAFB10014u}, 0x1Cu, 0x0C006255u},
-        [F_TRACK] = {0x800189D0u, {0x3C03800Cu, 0x8C63A4C8u, 0x27BDFFE8u, 0xAFBF0014u}, 0x14u, 0x90642958u},
         [F_RESET] = {0x80018F24u, {0x3C04800Cu, 0x8C84A4C8u, 0x27BDFFD8u, 0xAFBF0024u}, 0x1Cu, 0x9083295Bu},
-        [F_SPEED] = {0x80022968u, {0x27BDFFD0u, 0xAFBF0028u, 0xAFB30024u, 0xAFB20020u}, 0x1Cu, 0x0C0075C0u},
     }},
     {"GER", "FE", 0x801AE858u, {
         [F_SIZE] = {0x8015606Cu, {0x3C02801Bu, 0x8C42E858u, 0x00000000u, 0x90430070u}, 0xDCu, 0x90642958u},
@@ -94,9 +94,7 @@ static const Site k_sites[] = {
         [F_NAME] = {0x80018A64u, {0x3C02800Cu, 0x8C42A458u, 0x00000000u, 0x90430070u}, 0x64u, 0x0C006240u},
         [F_READ] = {0x80018AB4u, {0x27BDFFE8u, 0xAFB00010u, 0x00808021u, 0x00A02021u}, 0x14u, 0x0C006240u},
         [F_WRITE] = {0x80018B6Cu, {0x27BDFFE0u, 0xAFB00010u, 0x00808021u, 0xAFB10014u}, 0x1Cu, 0x0C006240u},
-        [F_TRACK] = {0x8001897Cu, {0x3C03800Cu, 0x8C63A458u, 0x27BDFFE8u, 0xAFBF0014u}, 0x14u, 0x90642958u},
         [F_RESET] = {0x80018ED0u, {0x3C04800Cu, 0x8C84A458u, 0x27BDFFD8u, 0xAFBF0024u}, 0x1Cu, 0x9083295Bu},
-        [F_SPEED] = {0x80022910u, {0x27BDFFD0u, 0xAFBF0028u, 0xAFB30024u, 0xAFB20020u}, 0x1Cu, 0x0C0075AAu},
     }},
     {"ITA", "FE", 0x801AE9C0u, {
         [F_SIZE] = {0x801561ACu, {0x3C02801Bu, 0x8C42E9C0u, 0x00000000u, 0x90430070u}, 0xDCu, 0x90642958u},
@@ -109,9 +107,7 @@ static const Site k_sites[] = {
         [F_NAME] = {0x80018BE8u, {0x3C02800Cu, 0x8C42A73Cu, 0x00000000u, 0x90430070u}, 0x64u, 0x0C0062A1u},
         [F_READ] = {0x80018C38u, {0x27BDFFE8u, 0xAFB00010u, 0x00808021u, 0x00A02021u}, 0x14u, 0x0C0062A1u},
         [F_WRITE] = {0x80018CF0u, {0x27BDFFE0u, 0xAFB00010u, 0x00808021u, 0xAFB10014u}, 0x1Cu, 0x0C0062A1u},
-        [F_TRACK] = {0x80018B00u, {0x3C03800Cu, 0x8C63A73Cu, 0x27BDFFE8u, 0xAFBF0014u}, 0x14u, 0x90642958u},
         [F_RESET] = {0x80019054u, {0x3C04800Cu, 0x8C84A73Cu, 0x27BDFFD8u, 0xAFBF0024u}, 0x1Cu, 0x9083295Bu},
-        [F_SPEED] = {0x80022ABCu, {0x27BDFFD0u, 0xAFBF0028u, 0xAFB30024u, 0xAFB20020u}, 0x1Cu, 0x0C007615u},
     }},
     {"SPA", "FE", 0x801AE9C4u, {
         [F_SIZE] = {0x801561D0u, {0x3C02801Bu, 0x8C42E9C4u, 0x00000000u, 0x90430070u}, 0xDCu, 0x90642958u},
@@ -124,9 +120,7 @@ static const Site k_sites[] = {
         [F_NAME] = {0x80018BF0u, {0x3C02800Cu, 0x8C42A64Cu, 0x00000000u, 0x90430070u}, 0x64u, 0x0C0062A3u},
         [F_READ] = {0x80018C40u, {0x27BDFFE8u, 0xAFB00010u, 0x00808021u, 0x00A02021u}, 0x14u, 0x0C0062A3u},
         [F_WRITE] = {0x80018CF8u, {0x27BDFFE0u, 0xAFB00010u, 0x00808021u, 0xAFB10014u}, 0x1Cu, 0x0C0062A3u},
-        [F_TRACK] = {0x80018B08u, {0x3C03800Cu, 0x8C63A64Cu, 0x27BDFFE8u, 0xAFBF0014u}, 0x14u, 0x90642958u},
         [F_RESET] = {0x8001905Cu, {0x3C04800Cu, 0x8C84A64Cu, 0x27BDFFD8u, 0xAFBF0024u}, 0x1Cu, 0x9083295Bu},
-        [F_SPEED] = {0x80022AACu, {0x27BDFFD0u, 0xAFBF0028u, 0xAFB30024u, 0xAFB20020u}, 0x1Cu, 0x0C007611u},
     }},
 };
 #define N_SITES (int)(sizeof k_sites / sizeof k_sites[0])
@@ -171,6 +165,7 @@ static int s_secret_page = 1;   /* page shown once the secret groups are unlocke
 static int s_select_held = 1;
 static uint64_t s_calls[N_SITES][N_FN], s_secret_calls;
 static uint32_t s_toggles, s_last_g, s_last_unlocked;
+static uint64_t s_filter_calls[2];   /* track, speed (calls through the ladder filters) */
 
 static uint32_t g_of(int site) { return psx_mod_read_word(k_sites[site].gptr); }
 
@@ -272,16 +267,6 @@ static int body(int site, int fn, struct CPUState* cpu)
         }
         break;
     }
-    case F_TRACK: {
-        int row = (int)psx_mod_read_byte(g + G_ROW), race = (int)psx_mod_read_byte(g + G_RACE);
-        if (!on || row >= N_SECRET) return 0;
-        int k = secret_slot(row, race);
-#ifdef MMV3_STAGES_TEST
-        if (mmv3_stages_test_slot >= 0 && mmv3_stages_test_slot < N_SLOTS) k = mmv3_stages_test_slot;
-#endif
-        cpu->gpr[2] = k >= 0 ? k_secret_track[k] : k_secret_track[k_secret_first[row]];
-        break;
-    }
     case F_RESET: {
         int row = (int)psx_mod_read_byte(g + G_ROW);
         if (!on || row >= N_SECRET) return 0;
@@ -292,19 +277,37 @@ static int body(int site, int fn, struct CPUState* cpu)
         }
         break;
     }
-    case F_SPEED: {
-        uint32_t row = psx_mod_read_byte(g + G_ROW), race = psx_mod_read_byte(g + G_RACE);
-        if (!on || row >= N_SECRET) return 0;
-        psx_mod_write_byte(g + G_ROW, 5u);
-        psx_mod_write_byte(g + G_RACE, (uint8_t)(race > 4u ? 4u : race));
-        func_override_call_original(cpu);
-        psx_mod_write_byte(g + G_ROW, (uint8_t)row);
-        psx_mod_write_byte(g + G_RACE, (uint8_t)race);
-        break;
-    }
     default:
         return 0;
     }
+    s_secret_calls++;
+    return 1;
+}
+
+/* Ladder filters (mmv3_ladder.h): the ladder core owns the race -> track and the AI speed overrides and
+ * calls these with the race slot after any random-order permutation. */
+static int track_filter(uint32_t g, int row, int race, uint32_t* track)
+{
+    s_filter_calls[0]++;
+    s_last_g = g;
+    if (!secret_on(g) || row >= N_SECRET) return 0;
+    int k = secret_slot(row, race);
+#ifdef MMV3_STAGES_TEST
+    if (mmv3_stages_test_slot >= 0 && mmv3_stages_test_slot < N_SLOTS) k = mmv3_stages_test_slot;
+#endif
+    *track = k >= 0 ? k_secret_track[k] : k_secret_track[k_secret_first[row]];
+    s_secret_calls++;
+    return 1;
+}
+
+/* A secret race reads the ROCK HARD row of the speed table. */
+static int speed_filter(uint32_t g, int row, int race, uint32_t* row_out, uint32_t* race_out)
+{
+    s_filter_calls[1]++;
+    s_last_g = g;
+    if (!secret_on(g) || row >= N_SECRET) return 0;
+    *row_out = 5u;
+    *race_out = (uint32_t)(race > 4 ? 4 : race);
     s_secret_calls++;
     return 1;
 }
@@ -332,8 +335,24 @@ T10() T10(1) T10(2) T10(3) T10(4) T10(5) T10(6)
 static const PSXModFunctionOverrideFn k_tramp[] = {R10(), R10(1), R10(2), R10(3), R10(4), R10(5), R10(6)};
 _Static_assert(sizeof k_tramp / sizeof k_tramp[0] >= MAX_ADDR, "one trampoline per address");
 
+/* Addresses the ladder core owns (ITA track lookup = ENG result write, SPA track lookup = FRA result
+ * read) are armed by the ladder only; it forwards them here when its own function is not resident. */
+static int ladder_foreign(uint32_t addr, struct CPUState* cpu)
+{
+    for (int u = 0; u < s_n_addr; ++u)
+        if (s_addr[u].addr == addr) return dispatch(u, cpu);
+    return 0;
+}
+
+static void stages_session_reset(void)
+{
+    mmv3_ladder_set_hooks(NULL, NULL, NULL);
+}
+
 static void stages_activate(void)
 {
+    mmv3_ladder_set_hooks(track_filter, speed_filter, ladder_foreign);
+    memset(s_filter_calls, 0, sizeof s_filter_calls);
     s_secret_page = 1;
     s_select_held = 1;
     memset(s_calls, 0, sizeof s_calls);
@@ -351,6 +370,8 @@ static int stages_stats(const char* args, char* reply, int cap)
     if (g_ok(g))
         len += snprintf(reply + len, (size_t)(cap - len), " mode=%u row=%u race=%u",
                         psx_mod_read_byte(g + G_MODE), psx_mod_read_byte(g + G_ROW), psx_mod_read_byte(g + G_RACE));
+    len += snprintf(reply + len, (size_t)(cap - len), " track_filter=%llu speed_filter=%llu",
+                    (unsigned long long)s_filter_calls[0], (unsigned long long)s_filter_calls[1]);
     for (int s = 0; s < N_SITES && len < cap - 40; ++s) {
         len += snprintf(reply + len, (size_t)(cap - len), "\n%s.%s", k_sites[s].lang, k_sites[s].exe);
         for (int f = 0; f < N_FN && len < cap - 24; ++f)
@@ -365,6 +386,7 @@ PSX_MOD_CONSTRUCTOR(mmv3_stages_register)
 {
     char id[64];
     psx_mod_register_activation_plugin("mmv3.stages", stages_activate);
+    psx_mod_register_session_reset_plugin("mmv3.stages", stages_session_reset);
     for (int s = 0; s < N_SITES; ++s)
         for (int f = 0; f < N_FN; ++f) {
             uint32_t addr = k_sites[s].fn[f].addr;
@@ -379,6 +401,7 @@ PSX_MOD_CONSTRUCTOR(mmv3_stages_register)
         }
     for (int u = 0; u < s_n_addr; ++u) {
         const Addr* a = &s_addr[u];
+        if (mmv3_ladder_owns(a->addr)) continue;   /* armed by mmv3.ladder, forwarded to ladder_foreign */
         snprintf(id, sizeof id, "mmv3.stages:%s.%s.%s%s", k_fn_names[a->fn[0]], k_sites[a->site[0]].exe,
                  k_sites[a->site[0]].lang, a->n > 1 ? "+" : "");
         psx_mod_register_function_override(id, a->addr, k_tramp[u], NULL, 0, FO_CREDIT_SELF);

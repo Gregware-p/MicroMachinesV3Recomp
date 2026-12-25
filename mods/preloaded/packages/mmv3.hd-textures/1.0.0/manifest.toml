@@ -1,0 +1,47 @@
+format_version = 14
+id = "mmv3.hd-textures"
+version = "1.0.0"
+name = "HD Textures (from your disc)"
+author = "MicroMachinesV3_Recomp"
+description = "Makes every texture 4 times larger from your own disc, in two passes: a clean-up that rounds the outlines, then an AI that smooths them. The pack is made on this computer as soon as you turn it on (a few minutes, once). OpenGL only. No artwork is included."
+license = "PolyForm-Noncommercial-1.0.0"
+resolver = "declarative"
+save_compatibility = "shared"
+prepare = "mmv3.hd-textures"
+
+[[target]]
+game_id = "SLES-00016"
+
+[[feature]]
+id = "hd-textures"
+name = "HD Textures (from your disc)"
+description = "Turn on: the pack is made once, with a progress bar. Then press Play."
+group = "Visual"
+default_enabled = false
+# Written by tools/assets/mmv3_hdpack.py when the pack is ready.
+status_file = "mods/texture-packs/SLES-00016/status.txt"
+
+[[option]]
+feature = "hd-textures"
+id = "ai"
+label = "Pass 2: AI (downloads Real-ESRGAN once, about 50 MB)"
+description = "Best result; needs a graphics card with Vulkan or Metal. Off, or when it cannot run: pass 1 only, ready in under a minute, nothing to download."
+type = "boolean"
+default = "true"
+
+# Not a file to pick: it tells the preparation step that the option is on.
+[[resource]]
+feature = "hd-textures"
+id = "ai"
+label = "Pass 2"
+format = "file"
+required = false
+hidden = true
+input_only = true
+when = { ai = "true" }
+
+# Loads the finished pack without a second switch.
+[[requirement]]
+feature = "hd-textures"
+package = "psx.enhancement.hd-textures"
+requires_feature = "hd-textures"

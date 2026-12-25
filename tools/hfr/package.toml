@@ -1,0 +1,125 @@
+format_version = 11
+id = "mmv3.high-frame-rate"
+version = "1.0.0"
+name = "Micro Machines V3 High Frame Rate"
+author = "MicroMachinesV3_Recomp"
+description = "PAL race timing fixes and optional OpenGL frame interpolation. Offline only. Automatically disabled during netplay."
+license = "PolyForm-Noncommercial-1.0.0"
+resolver = "declarative"
+
+[[target]]
+game_id = "SLES-00016"
+
+[[feature]]
+id = "high-frame-rate"
+name = "High Frame Rate"
+group = "Visual"
+channel = "experimental"
+default_enabled = false
+description = "Offline only. Automatically disabled during netplay."
+
+[[option]]
+feature = "high-frame-rate"
+id = "mode"
+label = "Mode"
+type = "choice"
+default = "smooth"
+
+[[option.choice]]
+value = "restaurant"
+label = "Restaurant fix only"
+[[option.choice]]
+value = "all"
+label = "50 FPS in all races"
+[[option.choice]]
+value = "smooth"
+label = "50 FPS + interpolation"
+
+[[option]]
+feature = "high-frame-rate"
+id = "scope"
+label = "Apply to"
+group = "Frame interpolation"
+type = "choice"
+default = "both"
+description = "Menus include the world map, pre-race screens, results and awards. Menus only keeps races at 50 FPS."
+
+[[option.choice]]
+value = "both"
+label = "Races and menus"
+[[option.choice]]
+value = "races"
+label = "Races only"
+[[option.choice]]
+value = "menus"
+label = "Menus only"
+
+[[option]]
+feature = "high-frame-rate"
+id = "fps"
+label = "Target frame rate"
+group = "Frame interpolation"
+type = "choice"
+default = "100"
+description = "Try 100 FPS for 60/75 Hz, 150 for 120/144 Hz, 200 for 165/180 Hz or 250 for 240 Hz. Higher targets require more GPU time and may increase latency."
+
+[[option.choice]]
+value = "100"
+label = "100 FPS (default)"
+[[option.choice]]
+value = "150"
+label = "150 FPS"
+[[option.choice]]
+value = "200"
+label = "200 FPS"
+[[option.choice]]
+value = "250"
+label = "250 FPS"
+[[option.choice]]
+value = "300"
+label = "300 FPS"
+[[option.choice]]
+value = "350"
+label = "350 FPS"
+[[option.choice]]
+value = "400"
+label = "400 FPS"
+[[option.choice]]
+value = "450"
+label = "450 FPS"
+[[option.choice]]
+value = "500"
+label = "500 FPS"
+[[option.choice]]
+value = "550"
+label = "550 FPS"
+[[option.choice]]
+value = "600"
+label = "600 FPS"
+[[option.choice]]
+value = "650"
+label = "650 FPS"
+[[option.choice]]
+value = "700"
+label = "700 FPS"
+[[option.choice]]
+value = "750"
+label = "750 FPS"
+[[option.choice]]
+value = "800"
+label = "800 FPS"
+[[option.choice]]
+value = "850"
+label = "850 FPS"
+[[option.choice]]
+value = "900"
+label = "900 FPS"
+[[option.choice]]
+value = "950"
+label = "950 FPS"
+[[option.choice]]
+value = "1000"
+label = "1000 FPS"
+[[plugin]]
+feature = "high-frame-rate"
+id = "mmv3.high-frame-rate"

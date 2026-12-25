@@ -1,0 +1,44 @@
+# shared from BenGlut/DragonBallFinalBoutRecomp@fd475ff, v1. Copy it as it is; ask for changes there.
+name: Something does not work
+description: The installation stops, the game does not start, or something looks or plays wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. **Never attach the game, a BIOS, or textures taken from the disc.** A picture of the screen is welcome.
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      options: [Windows, macOS (Apple Silicon), macOS (Intel), Linux, Steam Deck]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The number in the name of the file you downloaded, or the commit if you built from the source.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: step
+    attributes:
+      label: Where does it happen?
+      options: [Choosing the disc or the BIOS, Generate and rebuild, Starting the game, During the game, Mods or HD textures, Something else]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: If it happens during the game, say where you were and which mods were on.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Last lines shown
+      description: Copy the last lines of the launcher or of the terminal. Remove your name from the folders if you prefer.
+      render: text

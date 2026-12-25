@@ -1,0 +1,35 @@
+#!/bin/bash
+# shared from BenGlut/DragonBallFinalBoutRecomp@fd475ff, v1. Copy it as it is; ask for changes there.
+# Refuses to push a commit that shows a private e-mail address or a trailer added by a writing tool.
+# Install, once in each clone:   git config core.hooksPath tools/hooks
+# By hand or on GitHub:          tools/hooks/pre-push --range <git log arguments>
+# A contributor's own commits:   ALLOW_ADDRESS=their@address git push
+bad=0
+own="$(git config --global user.email 2>/dev/null)"
+
+check() {                                     # $@ = what to give to git log
+  local c ae ce body
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    ae="$(git show -s --format=%ae "$c")"; ce="$(git show -s --format=%ce "$c")"; body="$(git show -s --format=%B "$c")"
+    # The committer is whoever works on this computer. The author may be a contributor, but never this computer's private address.
+    case "$ce" in *@users.noreply.github.com|noreply@github.com|"${ALLOW_ADDRESS:-none}") ;;
+      *) echo "refused: ${c:0:8} has a committer address that is not a GitHub noreply address" >&2; bad=1 ;; esac
+    case "$ae" in *@users.noreply.github.com) ;;
+      *) [ -n "$own" ] && [ "$ae" = "$own" ] && { echo "refused: ${c:0:8} shows this computer's private address as its author" >&2; bad=1; } ;; esac
+    if printf '%s\n' "$body" | grep -qiE '^co-authored-by:.*<(noreply|no-reply)@|^[^[:alnum:]]*generated (with|by) \['; then
+      echo "refused: ${c:0:8} has a trailer added by a writing tool" >&2; bad=1
+    fi
+  done < <(git rev-list "$@")
+}
+
+if [ "$1" = "--range" ]; then shift; git rev-list -n 1 "$@" >/dev/null || exit 2; check "$@"
+else
+  while read -r _ sha _ old; do
+    case "$sha" in *[!0]*) ;; *) continue ;; esac       # a branch being deleted
+    if [ -n "${old//0/}" ] && git cat-file -e "$old" 2>/dev/null; then check "$sha" "^$old" --not --remotes
+    else check "$sha" --not --remotes; fi
+  done
+fi
+[ $bad = 0 ] || echo "Nothing was pushed. Set the address (git config user.email), then amend the commit." >&2
+exit $bad

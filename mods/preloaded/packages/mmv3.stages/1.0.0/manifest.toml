@@ -21,3 +21,8 @@ default_enabled = false
 [[plugin]]
 feature = "stages"
 id = "mmv3.stages"
+
+[[requirement]]
+feature = "stages"
+package = "mmv3.ladder"
+requires_feature = "core"

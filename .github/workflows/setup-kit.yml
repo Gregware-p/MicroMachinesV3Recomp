@@ -88,6 +88,8 @@ jobs:
             exit 1
           fi
           grep -q '^Micro_Machines_V3$' kit-files.txt
+          # The first-run page asks for a retail BIOS when this file is missing.
+          grep -q '^bios/openbios.bin$' kit-files.txt
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -181,6 +183,8 @@ jobs:
             exit 1
           fi
           grep -q '^Micro_Machines_V3.exe$' kit-files.txt
+          # The first-run page asks for a retail BIOS when this file is missing.
+          grep -q '^bios/openbios.bin$' kit-files.txt
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -253,6 +257,8 @@ jobs:
             exit 1
           fi
           grep -q '^Micro_Machines_V3$' kit-files.txt
+          # The first-run page asks for a retail BIOS when this file is missing.
+          grep -q '^bios/openbios.bin$' kit-files.txt
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

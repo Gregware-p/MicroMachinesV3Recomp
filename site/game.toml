@@ -1,0 +1,150 @@
+schema = 1
+id = "micro-machines-v3"
+name = "Micro Machines V3 Recompiled"
+original = "Micro Machines V3"
+year = 1997
+serial = "SLES-00016"
+region = "Europe (PAL)"
+languages = ["en", "fr", "de", "es", "it"]
+summary = "Tiny cars on dinner tables and billiard tables, in widescreen, for up to 8 players."
+saves = "build-release/saves"
+after_build = ["PLAY"]
+
+[image]
+cue = 1
+bin = 1
+chd = true
+note = ""
+
+[exe]
+macos = "Micro_Machines_V3"
+windows = "Micro_Machines_V3.exe"
+linux = "Micro_Machines_V3"
+
+[tools]
+macos = ["xcode-select --install", "brew install cmake ninja"]
+windows = []
+linux = ["cmake", "ninja", "python3 (3.11 or newer)", "gcc/g++ or clang"]
+
+[build]
+time = "about 2 minutes"
+memory = ""
+measured_on = "Apple Silicon Mac"
+
+[systems]
+macos = "played"
+windows = "built"
+linux = "built"
+
+[hd]
+method = "switch"
+switch = "HD Textures (from your disc)"
+command = "python3 tools/assets/mmv3_hdpack.py \"path/to/your disc.cue\" --out build-release/mods/texture-packs/SLES-00016"
+ai_pass = true
+time = "about 3 minutes"
+size = "about 210 MB"
+needs = ["OpenGL", "internal resolution 4x or more", "a graphics card with Vulkan or Metal for the second pass"]
+
+[[adds]]
+id = "widescreen"
+text = "Widescreen 16:9: more of the table at the sides, no stretching"
+
+[[adds]]
+id = "players"
+text = "Up to 8 players with eight controllers on one computer"
+
+[[adds]]
+id = "hfr"
+text = "Every race at full speed, with extra pictures in between for smoother motion"
+
+[[adds]]
+id = "hd"
+text = "HD textures made from your own disc"
+
+[[adds]]
+id = "stages"
+text = "13 tracks that the single-player Challenge never shows"
+
+[[mods]]
+id = "mmv3.hd-textures"
+name = "HD Textures (from your disc)"
+text = "Makes HD textures from your own disc, once, then uses them"
+since = "0.11.0"
+tested = "macOS"
+experimental = false
+offline_only = false
+
+[[mods]]
+id = "mmv3.widescreen"
+name = "Widescreen"
+text = "Races show more of the table at the sides, in multiplayer too; menus stay 4:3. Online, the host's choice applies to everyone"
+since = "0.1.0"
+tested = "macOS"
+experimental = true
+offline_only = false
+
+[[mods]]
+id = "mmv3.high-frame-rate"
+name = "High Frame Rate"
+text = "Keeps every race at 50 steps per second and can draw pictures in between (needs OpenGL). Made by Gregware-p"
+since = "0.9.0"
+tested = "macOS"
+experimental = true
+offline_only = true
+
+[[mods]]
+id = "mmv3.challenge"
+name = "More cars in Challenge"
+text = "Single-player Challenge races with 6, 7 or 8 cars instead of 5"
+since = "0.2.0"
+tested = "macOS"
+experimental = true
+offline_only = false
+
+[[mods]]
+id = "mmv3.zoom"
+name = "Race zoom"
+text = "Three camera distances, changed with Select during a race"
+since = "0.3.0"
+tested = "macOS"
+experimental = true
+offline_only = true
+
+[[mods]]
+id = "mmv3.stages"
+name = "Hidden stages"
+text = "Three secret groups bring 13 more tracks, once ROCK HARD is won"
+since = "0.4.0"
+tested = "macOS"
+experimental = true
+offline_only = true
+
+[[mods]]
+id = "mmv3.cup"
+name = "Golden Grommet cup"
+text = "Every Challenge group is raced as a points cup"
+since = "0.5.0"
+tested = "macOS"
+experimental = true
+offline_only = true
+
+[[status]]
+area = "Intro, menus and races, in five languages"
+state = "Works"
+
+[[status]]
+area = "Eight players with eight real controllers"
+state = "Works, tested by a contributor"
+
+[[status]]
+area = "Netplay between two copies on one Mac"
+state = "Experimental"
+
+[[known_issues]]
+text = "Menus in English, French, Italian and Spanish are slower for about two minutes on the first start."
+
+[[known_issues]]
+text = "High Frame Rate can leave marks around fast edges and add a little delay to the controls."
+
+[[known_issues]]
+text = "For more than two players, turn on Multitap in Settings > General > Input."

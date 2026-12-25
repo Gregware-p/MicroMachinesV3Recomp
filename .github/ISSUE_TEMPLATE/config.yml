@@ -1,0 +1,6 @@
+# shared from BenGlut/DragonBallFinalBoutRecomp@fd475ff, v1. Copy it as it is; ask for changes there.
+blank_issues_enabled: true
+contact_links:
+  - name: Install guides and help
+    url: https://benglut.github.io/Recomp-Playstation-Games-PSX/troubleshooting/
+    about: Step by step, in English, French, German, Spanish and Italian.
