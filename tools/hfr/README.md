@@ -42,6 +42,12 @@ buffer or a blocked producer, and resumes in stages. It still blits the
 game frame. GPU timer queries are optional. A driver stall, a slow native
 frame or an audio device failure can still interrupt playback.
 
+When interpolation is active, the audio ring has room for a burst of
+samples as the host catches up. Its extra capacity covers the pacer's
+12-field limit, one incoming PAL field and two device blocks. Playback
+still starts at the configured target. A burst can temporarily increase
+latency while the existing rate controller drains the extra samples.
+
 Menu smoothing includes the language selection row, the controller and
 cards in Player Share, the moving boxes and results in Keepsies, and the
 transition from star to car in Prize Car. Missing geometry, a discontinuity

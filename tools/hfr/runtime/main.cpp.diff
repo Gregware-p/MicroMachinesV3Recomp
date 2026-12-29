@@ -223,3 +223,24 @@
       * so a headless/free-run boot can be captured with the effect armed from the
       * first present. PSX_SCANLINES=0/1; PSX_SCANLINE_STRENGTH=0..1. Pushed to the
       * GL renderer, which holds the state and applies it per-draw. */
+@@ -24703,8 +24775,20 @@
+                 cfg.channels    = 2;
+                 cfg.source_rate = 44100.0;            /* SPU render rate */
+                 cfg.host_rate   = (double)have.freq;  /* actual device rate */
+                 cfg.target_ms   = (double)resolved_audio_buffer_ms;
++                if (mmv3_hfr_interpolating() && cfg.host_rate > 0) {
++                    // Match FRAME_PACER_CATCHUP_MAX_PERIODS in frame_pacing.c.
++                    // Leave room for one incoming field, one device request
++                    // waiting for priming and one in flight. Only grow capacity:
++                    // the priming threshold and rate controller keep their target.
++                    constexpr int catchup_fields = 12;
++                    constexpr double field_ms =
++                        1000.0 * PSX_VBLANK_CYCLES_PAL / PSX_BOARD_CPU_HZ;
++                    const double device_ms = 1000.0 * have.samples / cfg.host_rate;
++                    const double margin_ms = (catchup_fields + 1) * field_ms + 2 * device_ms;
++                    cfg.ring_ms = std::max(cfg.ring_ms, cfg.target_ms + margin_ms);
++                }
+ #if PSX_HAS_DIAGNOSTIC_RINGS
+                 s_drc_diagnostics = {};
+                 for (double& last : s_drc_diagnostics.last_log_ms) last = -1.0e9;
+                 cfg.diagnostic = audio_bridge_diagnostic;

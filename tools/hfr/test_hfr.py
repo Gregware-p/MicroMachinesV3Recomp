@@ -142,6 +142,20 @@ class HighFrameRate(unittest.TestCase):
             prepare(runtime, build)
         self.assertFalse(build.exists())
 
+    def test_audio_headroom_tracks_the_host_pacer(self):
+        runtime = GAME / "psxrecomp/runtime/src"
+        pacer = (runtime / "frame_pacing.c").read_text(encoding="utf-8")
+        source = (runtime / "main.cpp").read_text(encoding="utf-8")
+        patch = (HERE / "runtime/main.cpp.diff").read_text(encoding="utf-8")
+        adapted = apply_edits(source, patch, "main.cpp")
+        # This limit is private to the C file. Review the ring budget when
+        # the pinned framework changes its catch-up policy.
+        limit = re.search(r"(?m)^#define\s+FRAME_PACER_CATCHUP_MAX_PERIODS\s+(\d+)u?\b", pacer)
+        budget = re.search(r"constexpr int catchup_fields = (\d+);", adapted)
+        self.assertIsNotNone(limit)
+        self.assertIsNotNone(budget)
+        self.assertEqual(int(budget[1]), int(limit[1]))
+
     def test_shared_menu_renderer(self):
         runtime = GAME / "psxrecomp/runtime/src"
         prepare(runtime, self.folder)

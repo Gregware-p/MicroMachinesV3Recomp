@@ -84,6 +84,8 @@ experimental = true
 offline_only = false
 
 [[mods]]
+# PAL audio catch-up checked on Windows x64 at 100 and 1,000 FPS.
+# The buffer change does not add a setting or change the playback target.
 id = "mmv3.high-frame-rate"
 name = "High Frame Rate"
 text = "Keeps every race at 50 steps per second and can draw pictures in between (needs OpenGL). Made by Gregware-p"
