@@ -14,22 +14,22 @@ static void hd_init_mesh_texture(void) {
 
 #include "face_pairs.inc"
 
-static void hd_prepare_faces(int slot, GLuint a, GLuint b, int n, HdVolume v, int layers_2d,
-                             int labels) {
+static void hd_prepare_faces(int slot, GLuint a, GLuint b, int n, HdVolume v, int layers_2d) {
     GLuint g = hd.volumes;
     p_glUseProgram(g);
     hd_bind_texture(g, 0, "previous_frame", a);
     hd_bind_texture(g, 1, "next_frame", b);
     hd_bind_texture(g, 2, "vram", hd.layer_textures[0]);
-    if (!layers_2d && !labels) {
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, VRAM_W, VRAM_H, PSXGL_RED_INTEGER,
-                        GL_UNSIGNED_SHORT, hd_scene_slots[slot].pixels);
-    }
+    // Only this pass samples VRAM. Menu-only pairs need no upload.
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, VRAM_W, VRAM_H, PSXGL_RED_INTEGER,
+                    GL_UNSIGNED_SHORT, hd_scene_slots[slot].pixels);
     hd_bind_texture(g, 6, "faces", hd.faces);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 7, n, GL_RGBA, GL_FLOAT, hd_face_data);
     hd_bind_texture(g, 7, "support", hd_trophy_slots[slot].tex);
     hd_bind_texture(g, 8, "mesh_texture", 0);
     p_glUniform1i(p_glGetUniformLocation(g, "layers_2d"), layers_2d);
+    p_glUniform1f(p_glGetUniformLocation(g, "support_x"),
+                  hd_scene_slots[slot].scene_data.box_support ? .5f : 0.f);
     p_glUniform4f(p_glGetUniformLocation(g, "bounds"), v.left - 2, v.top - 2, v.right + 2,
                   v.bottom + 2);
 }

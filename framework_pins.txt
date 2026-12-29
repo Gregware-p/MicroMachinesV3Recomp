@@ -1,4 +1,4 @@
-psxrecomp=5073bb29 (5073bb29531aaf7b5dd40411b8ec219f9a9aeb5e) BenGlut/psxrecomp micro-machines-v3-20261224 = upstream fa5e969a + 23 commits
-recomp-ui=c40e9d5 (c40e9d59d172b690ccc05fec3c3f59acc91ba279) BenGlut/recomp-ui micro-machines-v3-kit = upstream 298a4c5 + 1 commit
+psxrecomp=e403fb7 (e403fb7dede7f16d492dd49603cad3312dee8abe) BenGlut/psxrecomp kit-common-next-2 = kit-common-next fe48cbcd + 3 commits
+recomp-ui=a7be0ae (a7be0ae23b91772f9eedbd8d1f724ac76b187a03) BenGlut/recomp-ui micro-machines-v3-kit = upstream 298a4c5 + 2 commits
 recomp-net=c28e239 (c28e2391e2f2cb639c08b2ff24bb030248b8cd4f)
 retcomm-rbengine=28a2a47 (28a2a472986a7d692d0378a22e756b0936413507)

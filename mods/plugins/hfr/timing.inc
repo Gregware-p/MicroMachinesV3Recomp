@@ -46,3 +46,68 @@ static uint64_t hd_schedule(HdClock *h, uint64_t now, int duration, int reserve)
     h->next_ns = start_ns + duration * field_ns;
     return start_ns;
 }
+
+// All timestamps are monotonic nanoseconds. The epoch follows real PAL
+// fields, including holds. An overdue optional pose never moves the epoch.
+typedef struct {
+    uint64_t anchor, last_swap, lead;
+    uint32_t field;
+    unsigned recovery;
+} HdTimeline;
+
+typedef struct {
+    uint64_t first, step, end, native_at;
+    int phases;
+} HdInterval;
+
+static uint64_t hd_later(uint64_t a, uint64_t b) { return a > b ? a : b; }
+
+static HdInterval hd_interval(HdTimeline *t, HdClock *clock, uint64_t now, uint64_t start,
+                              uint32_t field, int multiple, int duration, uint64_t swap) {
+    const uint64_t period = HD_FIELD_NS;
+    const uint64_t step = period / multiple;
+    const int phases = duration * multiple;
+    const uint32_t elapsed = field - t->field;
+    if (!t->anchor || elapsed > 2 || now > t->anchor + 8 * period ||
+        t->anchor > now + 2 * period) {
+        t->anchor = now;
+        t->lead = 0;
+    } else {
+        t->anchor += elapsed * period;
+    }
+    t->field = field;
+    // Smooth, then cap compensation. Keep time for the real frame even
+    // on the first interval after a stall or a change in driver latency.
+    const uint64_t cap = step / 2;
+    const uint64_t goal = swap < cap ? swap : cap;
+    t->lead = (7 * t->lead + goal) / 8;
+    if (t->lead > cap) t->lead = cap;
+    // A two-field menu pair needs both fields. Keep the same fixed grace
+    // and the original PAL anchor so late work cannot extend the deadline.
+    uint64_t end = t->anchor + duration * period + period / 4;
+    // When the cadence changes, do not add an extra field of latency
+    // between native swaps just to fit more intermediate poses.
+    if (t->last_swap && elapsed == (uint32_t)duration) {
+        uint64_t limit = t->last_swap + duration * period + period / 16;
+        if (end > limit) end = limit;
+    }
+    uint64_t last = start + (phases - 1) * step;
+    if (last > end) {
+        last = end;
+        clock->next_ns = end + step;
+    }
+    // A short monotonic clock uptime or a late two-field interval can
+    // put the first optional slot before zero. Fall back to the original.
+    uint64_t span = (phases - 1) * step;
+    if (last < span + t->lead || now >= end) {
+        clock->next_ns = 0;
+        return (HdInterval){0};
+    }
+    return (HdInterval){last - span, step, end, last - t->lead, phases};
+}
+
+static int hd_slot_fits(uint64_t now, uint64_t due, const HdTimeline *t,
+                        const HdInterval *p, uint64_t work, uint64_t reserve) {
+    if (now >= due + p->step * 3 / 4 || due < t->last_swap + p->step / 4) return 0;
+    return hd_later(now + work, due - t->lead) + reserve < p->end;
+}

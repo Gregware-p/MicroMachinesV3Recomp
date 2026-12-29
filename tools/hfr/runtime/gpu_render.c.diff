@@ -1,0 +1,25 @@
+--- a/gpu_render.c
++++ b/gpu_render.c
+@@ -10,8 +10,9 @@
+  * The software backend table points straight at the existing sw_* functions,
+  * so the software path is byte-for-byte unchanged. */
+
+ #include "gpu_render.h"
++#include "mmv3_hfr.h"
+ #include "gpu_sw_renderer.h"
+ #include "gpu_render_record.h"
+ #include "gpu_hd_textures.h"
+ #include "gpu_uv.h"
+@@ -265,9 +266,11 @@
+ int gr_render_display_hires(uint32_t *o, int p, int dx, int dy, int dw, int dh) {
+     return g_b->render_display_hires(o, p, dx, dy, dw, dh);
+ }
+ void gr_vram_upload_begin(int x, int y, int w, int h) {
+-    if (g_b->vram_upload_open) g_b->vram_upload_open(1);
++    /* Restored streams use gr_vram_upload_set_open, never this fast path. */
++    if (g_b->vram_upload_open && !mmv3_hfr_defer_upload(g_b, x, y, w, h))
++        g_b->vram_upload_open(1);
+     hd_note(GR_HD_NOTE_BEGIN_UPLOAD, x, y, w, h, NULL);
+ }
+ void gr_vram_upload_commit(int x, int y, int w, int h, const uint16_t *d) {
+     gr_vram_transfer_in(x, y, w, h, d);

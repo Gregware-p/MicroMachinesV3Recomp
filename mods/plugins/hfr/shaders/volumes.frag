@@ -1,6 +1,7 @@
 #version 330 core
 uniform sampler2D previous_frame, next_frame, support, mesh_texture;
 uniform usampler2D vram;
+uniform float support_x;
 uniform vec4 bounds;
 uniform int pass_index, layers_2d;
 in vec2 point,uv;
@@ -34,7 +35,7 @@ void main() {
             // endpoint pixels are empty.
             ivec2 pixel=ivec2(gl_FragCoord.xy);
             vec3 a=texelFetch(previous_frame,pixel,0).rgb;
-            vec3 background=textureLod(support,point/vec2(640,256),0.).rgb;
+            vec3 background=textureLod(support,point/vec2(640,256)+vec2(support_x,0.),0.).rgb;
             if (stable(pixel)) {
                 if (object_color.a==0.) {
                     if (layers_2d!=0) discard;

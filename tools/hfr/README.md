@@ -34,6 +34,29 @@ full-rate races. Both full-rate modes share a group. Netplay omits the mod
 before constructing the session plan and preserves your offline selection.
 A session that still requests it cannot start.
 
+## Interpolation under load
+
+The target is an upper bound. Each pair uses the original PAL field numbers.
+The presenter skips expired intermediate poses, backs off on a low audio
+buffer or a blocked producer, and resumes in stages. It still blits the
+game frame. GPU timer queries are optional. A driver stall, a slow native
+frame or an audio device failure can still interrupt playback.
+
+Menu smoothing includes the language selection row, the controller and
+cards in Player Share, the moving boxes and results in Keepsies, and the
+transition from star to car in Prize Car. Missing geometry, a discontinuity
+or a failed capture keeps the original pose.
+
+With HD textures, a fresh unmasked GP0(A0) upload can stay on the render
+queue. The completed transfer owns its pixels. A read, abort or context
+handoff must first publish any partial rows. Masked and restored transfers
+retain the synchronous path. The rendering facade identifies new uploads.
+The GL backend tracks their payload using the existing GP0 counter.
+Keep the framework's original gpu.c in the target. It is part of execution
+identity, which older snapshots without a build record require exactly.
+Do not override state or netplay checks. When changing framework pins,
+review the GP0 counter timing for both direct and DMA writes.
+
 ## Implementation and checks
 
 - Menu sprite coverage is captured on the GPU from the texture selected for
@@ -75,7 +98,7 @@ A session that still requests it cannot start.
 - `tools/hfr/prepare.py` generates the guarded overlays for all five languages
   and embeds the OpenGL shaders. CMake stages one combined title catalog.
 - The pinned runtime exposes no public hook for several presentation and
-  session operations. CMake builds local copies of five translation units,
+  session operations. CMake builds local copies of seven translation units,
   leaving the submodule unchanged. Review the exact edits in `tools/hfr/runtime/`
   when updating the framework. Missing or ambiguous context fails configuration.
 - The rendering thread hands off the frame, projected geometry and panel

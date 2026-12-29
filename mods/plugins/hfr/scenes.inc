@@ -13,7 +13,8 @@ enum {
     HD_RACE,
     HD_INTERFACE,
     HD_DRIVING_SCHOOL,
-    HD_TROPHY
+    HD_TROPHY,
+    HD_LANGUAGE_FLAGS
 };
 
 enum { HD_MAX_RECTS = 240, HD_MAX_BLOCKS = 64, HD_MAX_GLYPHS = 512 };
@@ -51,6 +52,7 @@ typedef struct {
     unsigned atlas;
     int incomplete, background;
     int model_type, faces, star, foreground_count;
+    int share_x[2], share_y, share_count, box_support;
     HdRect labels[24];
     HdVolume volume;
     HdSpan spans[64];
@@ -79,6 +81,7 @@ static void hd_begin_scene(HdScene *p, int scene) {
     p->results = p->results_background = p->block_count = p->credits = 0;
     p->glyph_count = p->atlas = 0;
     p->model_type = p->faces = p->star = p->foreground_count = 0;
+    p->share_count = p->share_y = p->box_support = 0;
     p->volume = (HdVolume){.left = 320, .top = 256};
     memset(p->spans, 0, sizeof p->spans);
     p->lens = 0;
@@ -256,7 +259,9 @@ static void hd_record_face(int type, int x0, int y0, int x1, int y1, int x2, int
         return;
     }
     if (!p->faces) {
-        p->isolated = hd_capture_layer(page, 0);
+        // Keep the earlier results backdrop intact while the boxes fly.
+        p->box_support = p->model_type == HD_BOXES && p->results_background == 1;
+        p->isolated = hd_capture_layer(page, p->box_support);
     }
     p->star += star;
     HdFace *f = &hd_page_faces[page][p->faces++];
@@ -421,6 +426,40 @@ static void hd_rect(int x, int y, int w, int h, int u, int v, int u1, int v1, in
                 .r = s_mod_raw ? 1.f : s_mod_r / 128.f,
                 .g = s_mod_raw ? 1.f : s_mod_g / 128.f,
                 .b = s_mod_raw ? 1.f : s_mod_b / 128.f};
+    // PAL INTRO.EXE [9..13] scroll before the separate P4 jump [14..29].
+    // Record only geometry. No atlas allocation or texture readback is needed.
+    if (cx == 640 && cy >= 257 && cy <= 261 && w == 52 && h == 36 &&
+        r.du == 52 && r.dv == 36 && r.y >= 2 && r.y <= 218 && s_area_x1 < 320) {
+        if (p->scene == HD_LANGUAGE) return;
+        if (p->scene != HD_LANGUAGE_FLAGS) hd_begin_scene(p, HD_LANGUAGE_FLAGS);
+        if (p->n >= 5) {
+            p->incomplete = 1;
+            return;
+        }
+        for (int i = 0; i < p->n; ++i) {
+            if (p->rect[i].cy == cy) {
+                p->incomplete = 1;
+                return;
+            }
+        }
+        p->rect[p->n++] = r;
+        return;
+    }
+    // PRERACE uses a shorter frame for Player Share than for the starting grid.
+    if (!s_area_x1 && (p->scene == HD_BACKGROUND || p->scene == HD_TRACK_MENU) &&
+        cx == 704 && cy == 256 && w == 72 && h == 61 && x > -72 && x < 320 &&
+        r.y >= 73 && r.y <= 80) {
+        if (p->share_count == 0) {
+            p->share_x[0] = x;
+            p->share_y = r.y;
+        } else if (p->share_count == 1) {
+            p->share_x[1] = x < p->share_x[0] ? x : p->share_x[0];
+            if (x > p->share_x[0]) p->share_x[0] = x;
+        }
+        if (r.y != p->share_y) p->share_count = 3;
+        if (p->share_count < 3) ++p->share_count;
+        return;
+    }
     if (p->scene == HD_INTERFACE && s_area_x1 >= 640) {
         if (!cx && !cy && w == 196 && h == 184) {
             p->lens = r.y;
@@ -492,7 +531,8 @@ static void hd_rect(int x, int y, int w, int h, int u, int v, int u1, int v1, in
         } else if (cx != 960 || w != 64 || h != 64) {
             return;
         }
-    } else if (!p->scene || p->scene == HD_LANGUAGE || p->scene == HD_DRIVING_SCHOOL ||
+    } else if (!p->scene || p->scene == HD_LANGUAGE || p->scene == HD_LANGUAGE_FLAGS ||
+               p->scene == HD_DRIVING_SCHOOL ||
                p->scene == HD_INTERFACE || cx < 0) {
         return;
     }
@@ -504,6 +544,7 @@ static void hd_rect(int x, int y, int w, int h, int u, int v, int u1, int v1, in
             p->model_type = HD_PAD_SHARING;
         }
         if (cy == 20) {
+            p->results = 1;
             p->model_type = HD_BOXES;
         }
         if (cy == 18) {
@@ -586,6 +627,31 @@ static void hd_page(int x, int y, int w, int h, int lx, int ly, int lw, int lh) 
     hd_pending_scene = p;
 }
 
+// A culled first shadow may lack a matching projection. The 64 ordered
+// rays can stand alone only when the remaining car still fits the centre.
+static int hd_prize_rays(const HdScene *p, int page) {
+    if (p->model_type != HD_PRIZE || p->star != 64 || p->faces <= 64 ||
+        p->faces > HD_FACES || p->foreground_count > 1) return 0;
+    if (p->foreground_count) {
+        HdRect r = p->labels[0];
+        if (r.cx != 384 || r.cy != 137 || r.w > 16 || r.h > 16 ||
+            abs(r.x - 160) > 12 || abs(r.y - 128) > 12) return 0;
+    }
+    for (int i = 0; i < p->faces; ++i) {
+        const HdFace *f = &hd_page_faces[page][i];
+        if (i < 64) {
+            if (f->page != -1 || f->index != -1) return 0;
+            continue;
+        }
+        if (f->page != 6 || f->cx != 384) return 0;
+        for (int k = 0; k < 3; ++k) {
+            if (abs((int16_t)f->xy[k] - 160) > 12 ||
+                abs((int16_t)(f->xy[k] >> 16) - 128) > 12) return 0;
+        }
+    }
+    return 1;
+}
+
 static void hd_submit_scene(int slot, int race) {
     HdScene *p = hd_pending_scene;
     hd_pending_scene = NULL;
@@ -609,21 +675,18 @@ static void hd_submit_scene(int slot, int race) {
         if (p->atlas) {
             hd_exchange_canvas(&hd_canvas_pages[page], &hd_canvas_slots[slot]);
         }
-        if (p->scene == HD_TRACK_MENU && p->results && !p->faces) {
-            if (p->credits == 3 || p->results_background == 1) {
-                hd_submit_trophy(page, slot);
-            }
-        } else {
+        if (p->scene != HD_TRACK_MENU || (p->faces && p->model_type != HD_BOXES))
             p->results = 0;
-        }
         if (p->faces) {
-            if (p->isolated && p->scene == HD_TRACK_MENU &&
-                hd_match_projections(slot, page, p->model_type, p->faces, p->star)) {
-                hd_submit_trophy(page, slot);
-            } else {
-                p->faces = 0;
+            int ready = p->isolated && p->scene == HD_TRACK_MENU;
+            if (!ready || !hd_match_projections(slot, page, p->model_type, p->faces, p->star)) {
+                p->faces = ready && hd_prize_rays(p, page) &&
+                           hd_match_projections(slot, page, HD_PRIZE, 64, 64) ? 64 : 0;
+                if (p->faces) p->foreground_count = 0;
             }
         }
+        if (p->faces || (p->results && (p->credits == 3 || p->results_background == 1)))
+            hd_submit_trophy(page, slot);
         hd_scene_slots[slot].scene_data = *p;
         if (p->scene == HD_TROPHY && p->isolated) {
             hd_submit_trophy(page, slot);

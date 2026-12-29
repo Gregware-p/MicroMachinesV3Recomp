@@ -1,0 +1,42 @@
+--- a/render_thread.c
++++ b/render_thread.c
+@@ -9,8 +9,9 @@
+  * waker publishes its position (seq_cst) BEFORE reading that flag, so a wake
+  * can never fall between a check and a wait. */
+
+ #include "render_thread.h"
++#include "mmv3_hfr.h"
+
+ #include <stdatomic.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -328,18 +329,29 @@
+         mtx_unlock(&R.mtx);
+     }
+ }
+
++// The presenter may shed optional work while the producer waits on us.
++// Only the producer changes this value. A stale reading costs one pose.
++static _Atomic uint64_t hfr_wait_since;
++
++uint64_t mmv3_hfr_wait_since(void) {
++    return atomic_load_explicit(&hfr_wait_since, memory_order_relaxed);
++}
++
+ /* Block until pred() holds; the render thread wakes us after every record. */
+ typedef int (*Pred)(uint64_t arg);
+ static void emu_wait(Pred pred, uint64_t arg) {
+     if (pred(arg)) return;
++    int watch = mmv3_hfr_interpolating();
++    if (watch) atomic_store_explicit(&hfr_wait_since, now_ns(), memory_order_relaxed);
+     wake_render(1);
+     mtx_lock(&R.mtx);
+     atomic_store(&R.emu_sleeping, 1);
+     while (!pred(arg)) cnd_wait(&R.cv_emu, &R.mtx);
+     atomic_store(&R.emu_sleeping, 0);
+     mtx_unlock(&R.mtx);
++    if (watch) atomic_store_explicit(&hfr_wait_since, 0, memory_order_relaxed);
+ }
+
+ static int pred_space(uint64_t need_end) {   /* need_end: wpos after the write */
+     if (need_end - R.rcache <= R.cap) return 1;

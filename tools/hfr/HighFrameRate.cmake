@@ -12,13 +12,14 @@ file(GLOB_RECURSE _hfr_inputs CONFIGURE_DEPENDS
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${_hfr_runtime}/interrupts.c" "${_hfr_runtime}/interrupts_block_audio.c"
     ${_hfr_inputs} "${_hfr_tools}/prepare.py" "${_hfr_tools}/package.toml"
-    "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/hfr/modes.inc")
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/hfr/modes.inc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/plugins/hfr/upload.inc")
 execute_process(
     COMMAND "${Python3_EXECUTABLE}" -B "${_hfr_tools}/prepare.py"
             "${_hfr_runtime}" "${_hfr_dir}"
     OUTPUT_VARIABLE PSX_PRELOADED_MODS OUTPUT_STRIP_TRAILING_WHITESPACE
     COMMAND_ERROR_IS_FATAL ANY)
-foreach(_source main.cpp mod_runtime.cpp gte.cpp gpu_gl_renderer.c)
+foreach(_source main.cpp mod_runtime.cpp gte.cpp gpu_gl_renderer.c gpu_render.c render_thread.c)
     set(_input "${_hfr_runtime}/${_source}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_input}")
     list(FIND PSXRECOMP_RUNTIME_SOURCES "${_input}" _index)

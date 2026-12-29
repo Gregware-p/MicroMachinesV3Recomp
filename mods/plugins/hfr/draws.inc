@@ -498,7 +498,44 @@ static int hd_draw_mode(HdRect r, int overlaid, int block) {
     return hd_is_text_line(r) ? HD_MODE_LINE : HD_MODE_TILE;
 }
 
+// INTRO.EXE draws up to five P8 flags 56 pixels apart. The renderer culls
+// rectangles outside the page, so array positions are not stable identities.
+// A pair must agree on the horizontal shift of at least two distinct flags.
+static int hd_flag_row(const HdScene *a, const HdScene *b) {
+    if (a->n < 2 || b->n < 2 || a->n > 5 || b->n > 5 ||
+        a->lx != b->lx || a->ly != b->ly || a->lw != b->lw || a->lh != b->lh)
+        return 0;
+    int top = a->rect[0].y, dx = 0, matches = 0;
+    for (int i = 0; i < a->n; ++i) {
+        HdRect r = a->rect[i];
+        if (r.y != top) return 0;
+        for (int j = 0; j < b->n; ++j) {
+            HdRect s = b->rect[j];
+            if (s.y != top) return 0;
+            if (!hd_same_pattern(r, s)) continue;
+            int shift = s.x - r.x;
+            if (matches && dx != shift) return 0;
+            dx = shift;
+            ++matches;
+        }
+    }
+    // A normal step is four pixels. Reject holds, cuts and stale pages.
+    if (matches < 2 || !dx || abs(dx) > 8) return 0;
+
+    // Move the finished row, including its black gaps and PAL highlighting.
+    // Extend the source beyond the entering edge. The block shader takes
+    // just the newly exposed pixels from the next image. Keep the title out
+    // of the sweep and allow two pixels for filtering on both horizontal edges.
+    HdRect from = {.x = dx > 0 ? -dx : 0, .y = top - 2, .w = 320 + abs(dx), .h = 40};
+    HdRect to = from;
+    to.x += dx;
+    hd_add_draw(0, from, to, HD_MODE_BLOCK, 1);
+    return 1;
+}
+
 static int hd_match_draws(const HdScene *a, const HdScene *b) {
+    if (a->scene == HD_LANGUAGE_FLAGS && b->scene == HD_LANGUAGE_FLAGS)
+        return hd_flag_row(a, b);
     if ((unsigned)a->n > HD_MAX_RECTS || (unsigned)b->n > HD_MAX_RECTS) {
         return 0;
     }

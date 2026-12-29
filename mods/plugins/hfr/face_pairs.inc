@@ -1,12 +1,15 @@
 static int hd_pair_faces(const HdScene *a, const HdScene *b, const HdMesh *next_mesh,
-                         HdVolume *bounds) {
+                         HdVolume *bounds, int *stationary) {
     if (a->faces <= 0 || a->faces > HD_FACES || b->faces <= 0 || b->faces > HD_FACES ||
         (unsigned)next_mesh->pose.n > HD_POINTS || (unsigned)hd_previous_mesh.pose.n > HD_POINTS ||
         a->model_type != b->model_type || a->scene != b->scene || a->lw != b->lw ||
         a->lh != b->lh || a->lx != b->lx || a->ly != b->ly) {
         return 0;
     }
-    int n = 0, moving = 0;
+    // Do not project a new car backwards onto a star-only endpoint.
+    int rays_only = b->model_type == HD_PRIZE && a->faces == 64 && a->star == 64 &&
+                    b->star == 64 && b->faces >= 64;
+    int n = 0, redraw = 0;
     *bounds = (HdVolume){.left = 320, .top = 256};
     int end_indices[HD_POINTS] = {0};
     for (int i = 0; i < b->faces; i++) {
@@ -20,7 +23,7 @@ static int hd_pair_faces(const HdScene *a, const HdScene *b, const HdMesh *next_
     }
     // Draw shared faces in the starting frame's order, then append faces that become visible
     // in the ending frame.
-    for (int side = 0; side < 2; side++) {
+    for (int side = 0; side < (rays_only ? 1 : 2); side++) {
         const HdMesh *source = side ? next_mesh : &hd_previous_mesh;
         const HdMesh *other = side ? &hd_previous_mesh : next_mesh;
         for (int i = 0; i < (side ? b : a)->faces; i++) {
@@ -63,11 +66,12 @@ static int hd_pair_faces(const HdScene *a, const HdScene *b, const HdMesh *next_
                 }
                 // Stationary pages can differ in precision. Only game animation should trigger
                 // a redraw.
-                if (xy != target) {
-                    moving = 1;
-                }
-                if (xy != target || f->color[k] != end_face->color[k]) {
+                int recolored = ((f->color[k] ^ end_face->color[k]) & 0xffffff) != 0;
+                if (xy != target || recolored) {
                     changed = 1;
+                    // Player Share caches the pad itself behind the moving
+                    // panels. A color-only change invalidates that image.
+                    if (xy != target || b->model_type == HD_PAD_SHARING) redraw = 1;
                 }
                 for (int l = 0; l < 2; l++) {
                     uint32_t point = l == side ? xy : target;
@@ -98,5 +102,7 @@ static int hd_pair_faces(const HdScene *a, const HdScene *b, const HdMesh *next_
     if (b->model_type == HD_TIME_TRIAL && bounds->top < 49) {
         bounds->top = 49;
     }
-    return moving ? n : 0;
+    // A failed match above is never evidence of a stationary controller.
+    *stationary = n > 0 && !redraw;
+    return redraw ? n : 0;
 }

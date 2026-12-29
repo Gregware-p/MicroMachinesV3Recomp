@@ -1,0 +1,58 @@
+{
+ "schema": "psxrecomp AOT methods v1",
+ "game_id": "SLUS-00559",
+ "_comment": [
+  "Micro Machines V3 USA (SLUS-00559): BOOT.EXE and the five race programs, one for each language.",
+  "The intro and the front ends are left to the background compiler of the game."
+ ],
+ "disc_set": [
+  {
+   "name": "USA",
+   "disc_hashes": {
+    "sha256": "9581f73d4d8037b9a94ee17acf165cf3b463d75b4b715e388d5733f8c2efab74"
+   }
+  }
+ ],
+ "strict_bounds": true,
+ "images": [
+  {
+   "method": "psx_exe",
+   "files": [
+    "MMV3/BOOT.EXE",
+    "MMV3/MICRO/MICRO.FRA",
+    "MMV3/MICRO/MICRO.GER",
+    "MMV3/MICRO/MICRO.ITA",
+    "MMV3/MICRO/MICRO.SPA"
+   ]
+  },
+  {
+   "method": "psx_exe",
+   "files": [
+    "MMV3/MICRO/MICRO.ENG"
+   ],
+   "excluded_ranges": [
+    {
+     "start": "0x80014bdc",
+     "end": "0x80018000",
+     "sha256": "5a7a7e724383eac9840b9572f73bb9c2e2eadce5bc1018ef76400a25c2530783",
+     "reason": "The string table of the English race program (\"ROCK HARD\" follows a jr ra, and was taken for a routine)."
+    }
+   ]
+  }
+ ],
+ "expected_records": 11,
+ "static_output": "generated-usa/overlays_static.c",
+ "generic_exclude_files": [
+  {
+   "files": [
+    "MMV3/INTRO/INTRO.EXE",
+    "MMV3/FRONTEND/FRONTEND.ENG",
+    "MMV3/FRONTEND/FRONTEND.FRA",
+    "MMV3/FRONTEND/FRONTEND.GER",
+    "MMV3/FRONTEND/FRONTEND.ITA",
+    "MMV3/FRONTEND/FRONTEND.SPA"
+   ],
+   "reason": "Not in the kit profile: compiled in the background while the game runs. See RetroPortingToolKit/psxrecomp#1130 for the front ends."
+  }
+ ]
+}

@@ -1,0 +1,78 @@
+{
+ "version": "0.13.0",
+ "where": "Same pictures as 0.12.0: 0.12.1 changed only how the tool reads a .chd disc image, and 0.13.0 gives the American game HD textures without changing the European pack; the American pack was not counted. macOS (Apple M1), OpenGL 4x. Menus counted with the 0.11.6 pack, in the 0.11.4 game program; start with the 0.11.5 kit and its pack; races with the 0.11.7 game and the 0.11.6 pack. Each race: 30 s, engine counters, difference between start and end. Not counted again for 0.11.8: its HD pack, made by its own kit, is the same file for file as the one of 0.11.7, and the change of engine is only in the mod catalog. Not counted again for 0.11.9 or 0.11.10: the pack tool did not change. Nor for 0.12.0: the European pack tool and the drawing of HD textures did not change.",
+ "scenes": {
+  "start and intro": [
+   13048,
+   13048
+  ],
+  "menus en": [
+   911236,
+   911980
+  ],
+  "menus fr": [
+   851082,
+   851634
+  ],
+  "menus de": [
+   899118,
+   899764
+  ],
+  "menus it": [
+   854680,
+   855232
+  ],
+  "menus es": [
+   877486,
+   878228
+  ],
+  "race, breakfast table": [
+   318966,
+   321966
+  ],
+  "race, garden": [
+   254850,
+   257850
+  ],
+  "race, pool table": [
+   284612,
+   287612
+  ],
+  "race, laboratory": [
+   251905,
+   254905
+  ],
+  "race, beach": [
+   293219,
+   296219
+  ],
+  "race, restaurant": [
+   220651,
+   222711
+  ],
+  "race, school desk": [
+   196296,
+   199296
+  ]
+ },
+ "counter": "matched_draws",
+ "compared": {
+  "menus en": [911236, 911236],
+  "menus fr": [851082, 851082],
+  "menus de": [899118, 899118],
+  "menus it": [854680, 854680],
+  "menus es": [877486, 877486],
+  "start, menus and the seven races in one run (0.11.7)": [4088541, 4088541],
+  "race 04:01 (0.11.8)": [79548, 79548]
+ },
+ "passes": {"both": 3823, "first_only": 55, "original": 0, "why": "55 pictures of one flat colour, where the second pass would change nothing; no picture of the disc's files is left original (films apart)"},
+ "files": {
+  "looked_at": 219,
+  "with_pictures": 66,
+  "read_by_the_tool": 66
+ },
+ "left_out": [
+  "intro film and the moving portraits of the characters (84 .STR files): films, not textures"
+ ],
+ "made_while_loading": "the shadows of the objects on the tables: not in the files; the game draws them, and the port reads their outline before the game shrinks it"
+}

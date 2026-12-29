@@ -1,7 +1,7 @@
 [submodule "psxrecomp"]
 	path = psxrecomp
 	url = https://github.com/BenGlut/psxrecomp.git
-	branch = micro-machines-v3-20261224
+	branch = kit-common
 [submodule "recomp-ui"]
 	path = recomp-ui
 	url = https://github.com/BenGlut/recomp-ui.git

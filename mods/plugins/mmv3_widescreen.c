@@ -31,11 +31,19 @@ typedef struct {
 } Mmv3WindowSite;
 
 static const Mmv3WindowSite k_sites[] = {
+#ifdef MMV3_AMERICAN_DISC
+    {0x8004BD0Cu, 0x8F900F14u, 3460u},   /* MICRO.FRA */
+    {0x8004BC9Cu, 0x8F900F40u, 3504u},   /* MICRO.ENG */
+    {0x8004BC64u, 0x8F900F00u, 3440u},   /* MICRO.GER */
+    {0x8004BE04u, 0x8F900EE0u, 3408u},   /* MICRO.ITA */
+    {0x8004B9F8u, 0x8F900F08u, 3448u},   /* MICRO.SPA */
+#else
     {0x8004B908u, 0x8F900F40u, 3504u},   /* MICRO.FRA */
     {0x8004B858u, 0x8F900F3Cu, 3500u},   /* MICRO.ENG */
     {0x8004B8B0u, 0x8F900F24u, 3476u},   /* MICRO.GER */
     {0x8004BA5Cu, 0x8F900F04u, 3444u},   /* MICRO.ITA */
     {0x8004BA4Cu, 0x8F900F08u, 3448u},   /* MICRO.SPA */
+#endif
 };
 
 static uint32_t s_widened;    /* frames whose root node was widened */
@@ -101,11 +109,19 @@ typedef struct {
     uint32_t inhibit, tick;        /* u16 pause_inhibit and logic tick counter */
 } Mmv3RaceVars;
 static const Mmv3RaceVars k_race_vars[] = {
+#ifdef MMV3_AMERICAN_DISC
+    {0x8004F234u, 0x0C013D1Eu, 0x800BB83Au, 0x800BBFC8u},   /* FRA */
+    {0x8004F1C4u, 0x0C013D08u, 0x800BB60Au, 0x800BBDACu},   /* ENG */
+    {0x8004F18Cu, 0x0C013CF4u, 0x800BB782u, 0x800BBF08u},   /* GER */
+    {0x8004F32Cu, 0x0C013D5Cu, 0x800BB9CAu, 0x800BC130u},   /* ITA */
+    {0x8004EDBCu, 0x0C013BFBu, 0x800BAB22u, 0x800BB2A4u},   /* SPA */
+#else
     {0x8004ECA4u, 0x0C013BBBu, 0x800BAB0Au, 0x800BB2ACu},   /* FRA */
     {0x8004EBF4u, 0x0C013B8Fu, 0x800BAA3Eu, 0x800BB1E4u},   /* ENG */
     {0x8004EC4Cu, 0x0C013BA5u, 0x800BAA8Eu, 0x800BB228u},   /* GER */
     {0x8004EDF8u, 0x0C013C10u, 0x800BAD72u, 0x800BB4ECu},   /* ITA */
     {0x8004EDE8u, 0x0C013C0Cu, 0x800BAC7Eu, 0x800BB400u},   /* SPA */
+#endif
 };
 static int s_decided;
 static uint16_t s_decided_tick;

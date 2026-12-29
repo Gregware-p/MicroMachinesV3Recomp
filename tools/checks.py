@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# shared from BenGlut/DragonBallFinalBoutRecomp@fd475ff, v1. Copy it as it is; ask for changes there.
+# shared from BenGlut/DragonBallFinalBoutRecomp, v2. Copy it as it is; ask for changes there.
 """checks.py [folder]: quick checks of a game repository, without a build and without game data. Also run on GitHub (checks.yml).
 
 pins          framework_pins.txt names the commits of the psxrecomp and recomp-ui submodules
@@ -13,6 +13,7 @@ import os, re, subprocess, sys
 ROOT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 MAX = 5_000_000
 GAME = {'.bin', '.cue', '.iso', '.img', '.chd', '.ecm', '.pbp', '.mcd', '.mcr', '.mds', '.mdf', '.sub', '.ccd'}
+ENGINE = {'@TITLE@', '@BUILD@', '@GENERATED@', '@ENGINE@'}       # psxrecomp fills these in title.toml
 errors = []
 
 def git(*a): return subprocess.run(['git', '-C', ROOT, *a], capture_output=True, text=True, encoding='utf-8', check=True).stdout
@@ -44,7 +45,8 @@ def placeholders():
     for p in tracked:
         if p.startswith('packaging/') or not p.endswith(('.md', '.txt', '.toml')) or p.endswith('CMakeLists.txt'): continue
         for n, line in enumerate(read(p).split('\n'), 1):
-            for w in re.findall(r'(?<![\w`])@[A-Z][A-Z0-9_]*@', line): err('placeholders', f'{p}:{n} {w}')
+            for w in re.findall(r'(?<![\w`])@[A-Z][A-Z0-9_]*@', line):
+                if p != 'title.toml' or w not in ENGINE: err('placeholders', f'{p}:{n} {w}')
 
 def prose(text):                                        # the page without its code, line numbers kept
     text = re.sub(r'^( *)(```+|~~~+).*?^ *\2', lambda m: '\n' * m[0].count('\n'), text, flags=re.M | re.S)

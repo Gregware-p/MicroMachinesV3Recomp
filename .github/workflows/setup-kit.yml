@@ -83,11 +83,13 @@ jobs:
           set -euo pipefail
           Z="$(ls dist/*.zip)"
           unzip -Z1 "${Z}" > kit-files.txt
-          if grep -E -i '^generated/|\.(cue|iso|chd)$|Track [0-9]+\)\.bin$|mods/state\.toml$|overlay_captures\.json$|^saves/|^psxrecomp/overlay_toolchain/psxrecomp-(game|bios)' kit-files.txt; then
+          if grep -E -i '^generated(-usa)?/|\.(cue|iso|chd)$|Track [0-9]+\)\.bin$|mods/state\.toml$|overlay_captures\.json$|^saves/|^psxrecomp/overlay_toolchain/psxrecomp-(game|bios)' kit-files.txt; then
             echo "::error::kit contains disc-derived or per-user files"
             exit 1
           fi
           grep -q '^Micro_Machines_V3$' kit-files.txt
+          grep -q '^Micro_Machines_V3_USA$' kit-files.txt
+          grep -q '^Micro_Machines_V3_USA.game.toml$' kit-files.txt
           # The first-run page asks for a retail BIOS when this file is missing.
           grep -q '^bios/openbios.bin$' kit-files.txt
 
@@ -178,11 +180,13 @@ jobs:
           set -euo pipefail
           Z="$(ls dist/*.zip)"
           python -c "import sys, zipfile; print(chr(10).join(zipfile.ZipFile(sys.argv[1]).namelist()))" "${Z}" | tr -d '\r' > kit-files.txt
-          if grep -E -i '^generated/|\.(cue|iso|chd)$|Track [0-9]+\)\.bin$|mods/state\.toml$|overlay_captures\.json$|^saves/|^psxrecomp/overlay_toolchain/psxrecomp-(game|bios)' kit-files.txt; then
+          if grep -E -i '^generated(-usa)?/|\.(cue|iso|chd)$|Track [0-9]+\)\.bin$|mods/state\.toml$|overlay_captures\.json$|^saves/|^psxrecomp/overlay_toolchain/psxrecomp-(game|bios)' kit-files.txt; then
             echo "::error::kit contains disc-derived or per-user files"
             exit 1
           fi
           grep -q '^Micro_Machines_V3.exe$' kit-files.txt
+          grep -q '^Micro_Machines_V3_USA.exe$' kit-files.txt
+          grep -q '^Micro_Machines_V3_USA.game.toml$' kit-files.txt
           # The first-run page asks for a retail BIOS when this file is missing.
           grep -q '^bios/openbios.bin$' kit-files.txt
 
@@ -252,11 +256,13 @@ jobs:
           set -euo pipefail
           Z="$(ls dist/*.zip)"
           unzip -Z1 "${Z}" > kit-files.txt
-          if grep -E -i '^generated/|\.(cue|iso|chd)$|Track [0-9]+\)\.bin$|mods/state\.toml$|overlay_captures\.json$|^saves/|^psxrecomp/overlay_toolchain/psxrecomp-(game|bios)' kit-files.txt; then
+          if grep -E -i '^generated(-usa)?/|\.(cue|iso|chd)$|Track [0-9]+\)\.bin$|mods/state\.toml$|overlay_captures\.json$|^saves/|^psxrecomp/overlay_toolchain/psxrecomp-(game|bios)' kit-files.txt; then
             echo "::error::kit contains disc-derived or per-user files"
             exit 1
           fi
           grep -q '^Micro_Machines_V3$' kit-files.txt
+          grep -q '^Micro_Machines_V3_USA$' kit-files.txt
+          grep -q '^Micro_Machines_V3_USA.game.toml$' kit-files.txt
           # The first-run page asks for a retail BIOS when this file is missing.
           grep -q '^bios/openbios.bin$' kit-files.txt
 

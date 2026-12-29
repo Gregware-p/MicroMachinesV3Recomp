@@ -1,6 +1,8 @@
 """Disc-free checks. Run with python -B tools/hfr/test_hfr.py."""
 
+import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -10,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from prepare import (
-    DISC,
+    DISCS,
     GAME,
     HERE,
     HFR,
@@ -37,7 +39,7 @@ class HighFrameRate(unittest.TestCase):
             (self.folder / "manifest.toml").read_text(encoding="utf-8")
         )
         self.assertEqual(
-            manifest["target"], [{"game_id": "SLES-00016", "disc_sha256": DISC}]
+            manifest["target"], [{"game_id": "SLES-00016", "disc_sha256": disc} for disc in DISCS]
         )
         (feature,) = manifest["feature"]
         self.assertFalse(feature["default_enabled"])
@@ -88,6 +90,24 @@ class HighFrameRate(unittest.TestCase):
                 )
             self.assertFalse(expected)
 
+    def test_setup_profile_matches_package(self):
+        """aot/hfr is what the setup compiles: it must be the package of today."""
+        prepare_package(self.folder, ".words")
+        committed = GAME / "aot/hfr"
+
+        def read(folder):
+            files = {p.name: p.read_bytes() for p in folder.iterdir()}
+            files["manifest.toml"] = files["manifest.toml"].replace(b"\r\n", b"\n")
+            return files
+
+        self.assertEqual(read(committed), read(self.folder), "run tools/hfr/aot.py again")
+        text = (committed / "manifest.toml").read_bytes().replace(b"\r\n", b"\n")
+        for name in ("overlays.json", "overlays.full.json"):
+            profile = json.loads((GAME / "aot" / name).read_text(encoding="utf-8"))
+            self.assertEqual(profile["mod_packages"][0]["manifest_sha256"], hashlib.sha256(text).hexdigest())
+            extents = [e for i in profile["images"] for e in i.get("extents", [])]
+            self.assertEqual(len(extents), 2 * len(LAYOUTS))
+
     def test_unknown_framework_context(self):
         diff = "--- a/test\n+++ b/test\n@@ -1,1 +1,1 @@\n-before\n+after\n"
         self.assertEqual(apply_edits("before\n", diff, "test"), "after\n")
@@ -133,7 +153,13 @@ class HighFrameRate(unittest.TestCase):
             with self.subTest(call=call):
                 self.assertEqual(renderer.count(call), 1)
         self.assertIn("hd_source_rect(xs, ys, clut_x, clut_y, semi, title_dy,", renderer)
-        self.assertIn("if (u_semipass == 3)", renderer)
+        self.assertIn("#ifdef HFR_CAPTURE", renderer)
+        # The game's own drawing program is the framework's, text for text.
+        def shader(source):
+            text = source.split("static const char *TEX_FS =", 1)[1].split(";\n\n", 1)[0]
+            return re.sub(r'    "\\n#ifdef HFR_CAPTURE\\n"\n.*?(?:    "\\n#else\\n"\n|    "\\n#endif\\n"\n)', "", text, flags=re.S).replace('    "\\n#endif\\n"\n', "")
+        original = (GAME / "psxrecomp/runtime/src/gpu_gl_renderer.c").read_text(encoding="utf-8")
+        self.assertEqual(shader(renderer), shader(original))
         self.assertLess(renderer.index("hd_flush_canvases();"),
                         renderer.index("tex_batch_draw_passes(nverts, semi);"))
         self.assertNotIn("hd_cache_canvas(", renderer)
@@ -149,17 +175,24 @@ class HighFrameRate(unittest.TestCase):
         for declaration in embed_shaders():
             name, code = declaration.split(" = ", 1)
             shaders[name.split()[-1]] = json.loads(code.rstrip().removesuffix(";"))
-        for name in ("layers.vert", "menus.frag", "interpolate.frag"):
+        for name in ("layers.vert", "menus.frag", "interpolate.frag", "vertices.vert", "volumes.frag"):
             (self.folder / name).write_text(shaders[Path(name).stem], encoding="utf-8")
         subprocess.run([validator, "-l", "layers.vert", "menus.frag"],
                        cwd=self.folder, check=True)
         subprocess.run([validator, "interpolate.frag"], cwd=self.folder, check=True)
+        subprocess.run([validator, "-l", "vertices.vert", "volumes.frag"],
+                       cwd=self.folder, check=True)
 
     def test_configure_twice(self):
         runtime = GAME / "psxrecomp/runtime/src"
         files = [runtime / path.stem for path in (HERE / "runtime").glob("*.diff")]
         original = [p.read_bytes() for p in files]
         catalog = prepare(runtime, self.folder)
+        self.assertFalse((self.folder / "src/gpu.c").exists())
+        facade = (self.folder / "src/gpu_render.c").read_text(encoding="utf-8")
+        self.assertEqual(facade.count("mmv3_hfr_defer_upload("), 1)
+        self.assertIn("mmv3_hfr_defer_upload(", facade.split("void gr_vram_upload_begin(")[1]
+                      .split("void gr_vram_upload_commit(")[0])
         self.assertTrue((catalog / "packages" / PACKAGE / "manifest.toml").is_file())
 
         def outputs():
@@ -186,10 +219,14 @@ cmake_minimum_required(VERSION 3.20)
 project(CheckScheduler LANGUAGES NONE)
 set(PSXRECOMP_ROOT "${GAME}/psxrecomp")
 set(CMAKE_CURRENT_SOURCE_DIR "${GAME}")
-foreach(unit main.cpp mod_runtime.cpp gte.cpp gpu_gl_renderer.c)
+foreach(unit main.cpp mod_runtime.cpp gte.cpp gpu_gl_renderer.c gpu.c gpu_render.c render_thread.c)
     list(APPEND PSXRECOMP_RUNTIME_SOURCES "${PSXRECOMP_ROOT}/runtime/src/${unit}")
 endforeach()
 include("${GAME}/tools/hfr/HighFrameRate.cmake")
+if(NOT "${PSXRECOMP_ROOT}/runtime/src/gpu.c" IN_LIST PSXRECOMP_RUNTIME_SOURCES OR
+   NOT "${CMAKE_CURRENT_BINARY_DIR}/mmv3-hfr/src/gpu_render.c" IN_LIST PSXRECOMP_RUNTIME_SOURCES)
+    message(FATAL_ERROR "Keep the framework GPU decoder and adapt only the rendering facade")
+endif()
 foreach(unit interrupts.c interrupts_block_audio.c)
     add_custom_target(${unit} SOURCES "${PSXRECOMP_ROOT}/runtime/src/${unit}")
     mmv3_hfr_attach_scheduler(${unit})

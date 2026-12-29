@@ -4,10 +4,10 @@
 # OpenBIOS; the player's first start generates the game C from their own disc
 # and builds it locally. Nothing disc-derived is packaged.
 #
-# The kit leaves out aot/: compiling this title's overlays ahead of time takes
-# more than an hour and several GB per worker (the front ends, see
-# RetroPortingToolKit/psxrecomp#1130), too much for a first start. The kit's
-# runtime compiles the overlays in the background instead and caches them.
+# The setup also compiles the boot loader and the five race programs listed in
+# aot/overlays.json, so that the first race is ready. The intro and the front
+# ends are not in that list (RetroPortingToolKit/psxrecomp#1130): the kit's
+# runtime compiles them in the background and caches them.
 #
 # Usage (repo root, fresh clone with submodules, no generated/):
 #   scripts/package_setup_kit.sh [linux-x64|windows-x64|macos-arm64]
@@ -15,9 +15,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}"
 ARTIFACT="${1:-linux-x64}"
+# Two programs in one kit, one per disc (CMakeLists.txt). The framework's packager takes one; the second is added to its zip below.
 EXE=Micro_Machines_V3
-if [[ -d generated ]]; then
-  echo "error: generated/ exists; package the kit from a clean checkout" >&2
+EXE2=Micro_Machines_V3_USA
+if [[ -d generated || -d generated-usa ]]; then
+  echo "error: generated/ or generated-usa/ exists; package the kit from a clean checkout" >&2
   exit 1
 fi
 host_cmake_args=()
@@ -50,22 +52,24 @@ if [[ "${SKIP_BUILD:-0}" != 1 ]]; then
 fi
 if [[ "$(uname -s)" == Darwin ]]; then
   # Refuse a kit that would only start where Homebrew libraries are installed.
-  if otool -L "build-ci/${EXE}" build-recompiler/psxrecomp-game \
+  if otool -L "build-ci/${EXE}" "build-ci/${EXE2}" build-recompiler/psxrecomp-game \
        build-recompiler/psxrecomp-bios 2>/dev/null | grep -E '/opt/homebrew/|/usr/local/'; then
     echo "error: the kit links Homebrew libraries (listed above)" >&2
     exit 1
   fi
 fi
 args=()
-for f in CMakeLists.txt game.toml game_options.toml VERSION codegen_setup.c \
+for f in CMakeLists.txt game.toml "${EXE2}.game.toml" game_options.toml VERSION codegen_setup.c codegen_setup_usa.c \
          codegen_setup.h psx_symbols.h symbols.toml catalog_identity.json \
          disc_probe.json README.md LICENSE .recomp.json assets/psxrecomp.ico \
-         assets/psxrecomp.png; do
+         assets/psxrecomp.png aot/overlays.json aot/overlays-usa.json; do
   args+=(--project-file "$f")
 done
 # tools/hfr prepares the High Frame Rate sources when the player's build is configured.
 # tools/assets makes an HD texture pack from the player's disc (mmv3_hdpack.py).
-args+=(--project-dir seeds --project-dir tools/hfr --project-dir tools/assets)
+# aot/hfr is the High Frame Rate package that aot/overlays.json names: without
+# it the setup stops at "generate".
+args+=(--project-dir seeds --project-dir tools/hfr --project-dir tools/assets --project-dir aot/hfr)
 MMV3_RELEASE_VERSION="$(cat VERSION)" psxrecomp/tools/package_setup_host.sh \
   --build-dir build-ci --artifact "${ARTIFACT}" \
   --zip-prefix MicroMachinesV3Recomp --exe-name "${EXE}" \
@@ -74,12 +78,14 @@ MMV3_RELEASE_VERSION="$(cat VERSION)" psxrecomp/tools/package_setup_host.sh \
   --exclude-dev-mods \
   --disc-hint "your legally owned Micro Machines V3 (Europe) disc, SLES-00016, CUE/BIN" \
   "${args[@]}"
+ZIP="dist/MicroMachinesV3Recomp-$(cat VERSION)-${ARTIFACT}.zip"
+SECOND="build-ci/${EXE2}"; [[ -f "${SECOND}.exe" ]] && SECOND="${SECOND}.exe"
+zip -q -j "${ZIP}" "${SECOND}"
 # The framework base tracks a stale staged overlay toolchain under
 # psxrecomp/overlay_toolchain/, with an MSYS2-built psxrecomp-game.exe and
 # psxrecomp-bios.exe whose libstdc++/libgcc DLLs are not shipped. Nothing in
 # the kit uses them: rebuild stages the overlay toolchain beside the product
 # from psxrecomp/recompiler/build. Drop them from every kit.
-ZIP="dist/MicroMachinesV3Recomp-$(cat VERSION)-${ARTIFACT}.zip"
 STRAY=(psxrecomp/overlay_toolchain/psxrecomp-game.exe psxrecomp/overlay_toolchain/psxrecomp-bios.exe)
 present=()
 for f in "${STRAY[@]}"; do
@@ -89,3 +95,13 @@ if (( ${#present[@]} )); then
   zip -q -d "${ZIP}" "${present[@]}"
   echo "removed from the kit: ${present[*]}"
 fi
+# The setup reads these from the player's folder, and no disc is there to test it in CI.
+for f in "${EXE2}" "${EXE2}.game.toml" seeds/usa_funcs.txt aot/overlays.json aot/overlays-usa.json aot/hfr/*; do
+  if [[ "$f" == "${EXE2}" ]] && ! unzip -Z1 "${ZIP}" "$f" >/dev/null 2>&1; then f="${EXE2}.exe"; fi
+  unzip -Z1 "${ZIP}" "${f}" >/dev/null 2>&1 || { echo "error: ${f} is not in the kit" >&2; exit 1; }
+done
+# The European setup program's mods. A second program built into the same folder once wiped them (mods/bundled is staged per program).
+for f in mods/preloaded/packages/mmv3.*/ ; do id="$(basename "$f")"
+  unzip -Z1 "${ZIP}" "mods/bundled/${id}/*" >/dev/null 2>&1 || { echo "error: mods/bundled/${id} is not in the kit" >&2; exit 1; }
+done
+unzip -Z1 "${ZIP}" "mods/bundled/mmv3.high-frame-rate/*" >/dev/null 2>&1 || { echo "error: mods/bundled/mmv3.high-frame-rate is not in the kit" >&2; exit 1; }

@@ -3,18 +3,18 @@ id = "micro-machines-v3"
 name = "Micro Machines V3 Recompiled"
 original = "Micro Machines V3"
 year = 1997
-serial = "SLES-00016"
-region = "Europe (PAL)"
+serial = "SLES-00016 / SLUS-00559"
+region = "Europe (PAL), USA"
 languages = ["en", "fr", "de", "es", "it"]
 summary = "Tiny cars on dinner tables and billiard tables, in widescreen, for up to 8 players."
-saves = "build-release/saves"
+saves = "saves` / `build-release/saves"
 after_build = ["PLAY"]
 
 [image]
 cue = 1
 bin = 1
 chd = true
-note = ""
+note = "That is the European disc. For the American one (SLUS-00559) open Micro_Machines_V3_USA in step 4: it plays at 60 Hz, with every mod but High Frame Rate. One disc is enough."
 
 [exe]
 macos = "Micro_Machines_V3"
@@ -27,19 +27,19 @@ windows = []
 linux = ["cmake", "ninja", "python3 (3.11 or newer)", "gcc/g++ or clang"]
 
 [build]
-time = "about 2 minutes"
-memory = ""
-measured_on = "Apple Silicon Mac"
+time = "about 5 and a half minutes"
+memory = "up to 3.8 GB"
+measured_on = "Apple M1"
 
 [systems]
 macos = "played"
-windows = "built"
+windows = "played"
 linux = "built"
 
 [hd]
 method = "switch"
 switch = "HD Textures (from your disc)"
-command = "python3 tools/assets/mmv3_hdpack.py \"path/to/your disc.cue\" --out build-release/mods/texture-packs/SLES-00016"
+command = "python3 tools/assets/mmv3_hdpack.py \"path/to/your disc.cue\" --out build-release/mods/texture-packs/SLES-00016-dualpass"
 ai_pass = true
 time = "about 3 minutes"
 size = "about 210 MB"
@@ -55,14 +55,14 @@ text = "Up to 8 players with eight controllers on one computer"
 
 [[adds]]
 id = "hfr"
-text = "Every race at full speed, with extra pictures in between for smoother motion"
+text = "Extra pictures in between for smoother motion"
 
 [[adds]]
 id = "hd"
 text = "HD textures made from your own disc"
 
 [[adds]]
-id = "stages"
+id = "disc"
 text = "13 tracks that the single-player Challenge never shows"
 
 [[mods]]
@@ -88,7 +88,7 @@ id = "mmv3.high-frame-rate"
 name = "High Frame Rate"
 text = "Keeps every race at 50 steps per second and can draw pictures in between (needs OpenGL). Made by Gregware-p"
 since = "0.9.0"
-tested = "macOS"
+tested = "macOS, Windows (x64)"
 experimental = true
 offline_only = true
 
@@ -128,6 +128,34 @@ tested = "macOS"
 experimental = true
 offline_only = true
 
+[[controls]]
+pad = "D-pad left and right"
+action = "Steer"
+
+[[controls]]
+pad = "Cross"
+action = "Accelerate; choose in the menus"
+
+[[controls]]
+pad = "Square"
+action = "Brake, then reverse"
+
+[[controls]]
+pad = "Circle or R2"
+action = "Use the weapon; sound the horn when you have none"
+
+[[controls]]
+pad = "L2"
+action = "Drop the weapon"
+
+[[controls]]
+pad = "Triangle, L1 or R1"
+action = "Hop"
+
+[[controls]]
+pad = "Start"
+action = "Pause; skip the opening film"
+
 [[status]]
 area = "Intro, menus and races, in five languages"
 state = "Works"
@@ -141,10 +169,19 @@ area = "Netplay between two copies on one Mac"
 state = "Experimental"
 
 [[known_issues]]
-text = "Menus in English, French, Italian and Spanish are slower for about two minutes on the first start."
+text = "After a new install, the first menus can be slower while the game compiles them in the background."
 
 [[known_issues]]
-text = "High Frame Rate can leave marks around fast edges and add a little delay to the controls."
+text = "With HD textures, the films stay original. The shadows of objects on the tables are HD with the OpenGL renderer only."
+
+[[known_issues]]
+text = "With HD textures, a small graphics chip can be too slow in the town menu: 70 % of normal speed on an Intel HD Graphics 530. The start of a race stayed at full speed there."
+
+[[known_issues]]
+text = "Loading a save state during a race brings back the original shadows until the next race loads."
+
+[[known_issues]]
+text = "High Frame Rate can leave marks around fast edges and add a little delay to the controls. It skips extra pictures under load to protect the sound and the original frames."
 
 [[known_issues]]
 text = "For more than two players, turn on Multitap in Settings > General > Input."

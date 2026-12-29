@@ -78,6 +78,7 @@ psx_last_run_report.json
 psx_screenshot.bmp
 psx_freeze_heartbeat.json
 .psxrecomp_last_generate
+.psxrecomp_last_generate.*
 .psxrecomp_write_probe
 starvation_dump.jsonl
 
@@ -91,3 +92,6 @@ starvation_dump.jsonl
 !/disc_probe.*.json
 !/disc_set.json
 !/.recomp.json
+generated-usa/
+disc-usa/
+build-usa/

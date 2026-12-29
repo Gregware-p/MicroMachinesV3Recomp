@@ -5,6 +5,7 @@ uniform sampler2D previous_frame, next_frame, masks, background, atlas, next_atl
 uniform vec4 frame;
 uniform vec2 dimensions;
 uniform int pass_index, copy_mode, results;
+uniform sampler2D share_history, share_end;
 uniform float phase;
 in vec2 point;
 flat in vec4 start, end, pattern, palette, modulation, canvas, clip_box;
@@ -113,6 +114,42 @@ vec3 page_without_text(vec2 p) {
     return sum/9.;
 }
 
+// The card strips use the left and right halves of the idle mesh texture.
+vec3 share_strip(vec2 p, float offset) {
+    vec2 q=clamp(p,vec2(.17,72.17),vec2(319.83,143.83));
+    return textureLod(share_history,(q+vec2(offset,0.))/vec2(640.,512.),0.).rgb;
+}
+
+vec4 share_pixel(int mode, vec2 a, vec2 b) {
+    vec2 pos=(gl_FragCoord.xy-frame.xy)/frame.zw;
+    pos.y=dimensions.y-pos.y;
+    if (mode==HD_MODE_SHARE_BASE) {
+        if (pos.y<75.) return vec4(original_pixel(),1.);
+        return texelFetch(background,ivec2(gl_FragCoord.xy),0);
+    }
+    bool incoming=modulation.a>.5;
+    vec2 src=incoming ? b : a;
+    vec3 base=texelFetch(background,ivec2(gl_FragCoord.xy),0).rgb;
+    if (mode==HD_MODE_SHARE_CARD) {
+        vec2 uv=clamp(src,vec2(.17),dimensions-.17)/vec2(640.,256.);
+        vec3 card=incoming ? textureLod(share_end,uv,0.).rgb : share_strip(src,320.);
+        // The reference includes the stationary shoulders. The pre-model
+        // surface does not, so the card can slide behind them.
+        float cover=smoothstep(.08,.31,distance(base,share_strip(pos,0.)));
+        return vec4(mix(card,base,cover),1.);
+    }
+    if (src.y>=256.) discard;
+    vec2 uv=position(src);
+    vec3 clean=textureLod(background,uv,0.).rgb;
+    vec3 text=incoming ? textureLod(next_frame,uv,0.).rgb
+                       : textureLod(previous_frame,uv,0.).rgb;
+    // Recover the white ink of both the glyphs and the leaders over the
+    // stationary pad. Preserve their shared coverage at the display scale.
+    vec3 range=max(vec3(.01),vec3(1.)-clean);
+    float alpha=clamp(dot(text-clean,range)/dot(range,range),0.,1.);
+    return vec4(vec3(alpha),alpha);
+}
+
 void main() {
     if (pass_index==3) {
         result=vec4(0.,0.,0.,float(SWEPT>>8)/255.);
@@ -131,6 +168,10 @@ void main() {
     vec2 a=start.xy+local*start.zw;
     vec2 b=end.xy+local*end.zw;
     vec2 p=pass_index==1 ? gl_FragCoord.xy/frame.zw : mix(a,b,phase);
+    if (type>=HD_MODE_SHARE_BASE && type<=HD_MODE_SHARE_HINT) {
+        result=share_pixel(type,a,b);
+        return;
+    }
     if (pass_index==2 && !captured) discard;
     vec4 ink=vec4(0.);
     if (captured) {

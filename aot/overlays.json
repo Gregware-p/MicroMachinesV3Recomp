@@ -2,44 +2,184 @@
  "schema": "psxrecomp AOT methods v1",
  "game_id": "SLES-00016",
  "_comment": [
-  "Micro Machines V3 PAL (SLES-00016). SLES_000.16 is a 4 KB loader; the game is a chain of",
-  "PS-X EXEs. BOOT.EXE stays resident at 0x801E0000; INTRO.EXE, FRONTEND.<lang> and",
-  "MICRO.<lang> are loaded in turn at 0x80013A40 (INTRO, FRONTEND and MICRO name the next one as",
-  "MMV3/<DIR>/<NAME>.EXE and the language replaces the extension at run time).",
-  "Each image is the header's t_size bytes at its t_addr; the files are padded with zeros past",
-  "t_size to a fixed length and the padding is never loaded.",
-  "Generic extraction splits each 0x80013A40 image at the boot EXE's text floor (0x80019000):",
-  "1 BOOT record + 11 x 2 = 23 records; FRONTEND.ENG/FRA/ITA/SPA are excluded below (15 records)."
+  "Micro Machines V3 PAL (SLES-00016), the profile the setup uses: BOOT.EXE (resident at 0x801E0000) and the",
+  "five race programs, one for each language. The setup compiles them in a few minutes. The intro and the front ends",
+  "are left to the background compiler of the game; overlays.full.json also has the intro and the German front end."
  ],
- "disc_hashes": {
-  "sha256": "40e5f3abe69e3fff1685fd2e3589843a1072829add0390a8ae90371706438887"
- },
+ "disc_set": [
+  {"name": "Europe (EDC)", "disc_hashes": {"sha256": "40e5f3abe69e3fff1685fd2e3589843a1072829add0390a8ae90371706438887"}},
+  {"name": "Europe", "disc_hashes": {"sha256": "b165c844493a4ef10e491e24dfe195324e46c68b6b60d793e372476450e519cd"}}
+ ],
  "images": [
   {
    "method": "psx_exe",
    "files": [
     "MMV3/BOOT.EXE",
-    "MMV3/INTRO/INTRO.EXE",
-    "MMV3/FRONTEND/FRONTEND.GER",
     "MMV3/MICRO/MICRO.ENG",
     "MMV3/MICRO/MICRO.FRA",
     "MMV3/MICRO/MICRO.GER",
     "MMV3/MICRO/MICRO.ITA",
     "MMV3/MICRO/MICRO.SPA"
    ]
+  },
+  {
+   "method": "fixed_address_extents",
+   "mod_package": "high-frame-rate",
+   "allow_missing": true,
+   "extents": [
+    {
+     "file": "MMV3/MICRO/MICRO.ENG",
+     "file_offset": "0x800",
+     "base": "0x80013a40",
+     "address": "0x800217c0",
+     "size": "0xf0",
+     "sha256": "e5ec69e7ba9d4de88b787dfc0e9218c43c24de47108f01a4b37d0656236126eb",
+     "load_addr": "0x800217c0",
+     "entries": [
+      "0x800217c0"
+     ]
+    },
+    {
+     "file": "MMV3/MICRO/MICRO.ENG",
+     "file_offset": "0x800",
+     "base": "0x80013a40",
+     "address": "0x8004e8a8",
+     "size": "0x594",
+     "sha256": "aef0c1dcfe27adf5323e7d73fb44653d33b2a4b06bc8fb7dd01f2c357661f539",
+     "load_addr": "0x8004e8a8",
+     "entries": [
+      "0x8004e8a8"
+     ]
+    },
+    {
+     "file": "MMV3/MICRO/MICRO.FRA",
+     "file_offset": "0x800",
+     "base": "0x80013a40",
+     "address": "0x80021870",
+     "size": "0xf0",
+     "sha256": "7102d39767977b899b6d42e1b79d691503b8da3574d7dd0db0302da9645922f4",
+     "load_addr": "0x80021870",
+     "entries": [
+      "0x80021870"
+     ]
+    },
+    {
+     "file": "MMV3/MICRO/MICRO.FRA",
+     "file_offset": "0x800",
+     "base": "0x80013a40",
+     "address": "0x8004e958",
+     "size": "0x594",
+     "sha256": "1c85c7b5e19d761a54294cb95471a10df97efb7a799a9dcf1654e96edc328939",
+     "load_addr": "0x8004e958",
+     "entries": [
+      "0x8004e958"
+     ]
+    },
+    {
+     "file": "MMV3/MICRO/MICRO.GER",
+     "file_offset": "0x800",
+     "base": "0x80013a40",
+     "address": "0x80021818",
+     "size": "0xf0",
+     "sha256": "c70fe5e6c54f31e5ada1df64ef95bb4a6438a819950bd2624ec430e6345e7785",
+     "load_addr": "0x80021818",
+     "entries": [
+      "0x80021818"
+     ]
+    },
+    {
+     "file": "MMV3/MICRO/MICRO.GER",
+     "file_offset": "0x800",
+     "base": "0x80013a40",
+     "address": "0x8004e900",
+     "size": "0x594",
+     "sha256": "e9a2a849bb93f84bebc8c671384047cb8bdb2a726ccdf3245c1773b8e0c8c4d5",
+     "load_addr": "0x8004e900",
+     "entries": [
+      "0x8004e900"
+     ]
+    },
+    {
+     "file": "MMV3/MICRO/MICRO.SPA",
+     "file_offset": "0x800",
+     "base": "0x80013a40",
+     "address": "0x800219b4",
+     "size": "0xf0",
+     "sha256": "201fe8a4c0331147fbd3e6d157cbbf8d6a1737a8cd0de4e4fc494ebfb6fa9c35",
+     "load_addr": "0x800219b4",
+     "entries": [
+      "0x800219b4"
+     ]
+    },
+    {
+     "file": "MMV3/MICRO/MICRO.SPA",
+     "file_offset": "0x800",
+     "base": "0x80013a40",
+     "address": "0x8004ea9c",
+     "size": "0x594",
+     "sha256": "d5bec84b9ebf0ede48ca1a8a225b247e5c9e6b692be3648d21fddf181dbe2018",
+     "load_addr": "0x8004ea9c",
+     "entries": [
+      "0x8004ea9c"
+     ]
+    },
+    {
+     "file": "MMV3/MICRO/MICRO.ITA",
+     "file_offset": "0x800",
+     "base": "0x80013a40",
+     "address": "0x800219c4",
+     "size": "0xf0",
+     "sha256": "961924575f573c037dc27aed1297b7ce67d5fa36a090867ea889b72f236ac962",
+     "load_addr": "0x800219c4",
+     "entries": [
+      "0x800219c4"
+     ]
+    },
+    {
+     "file": "MMV3/MICRO/MICRO.ITA",
+     "file_offset": "0x800",
+     "base": "0x80013a40",
+     "address": "0x8004eaac",
+     "size": "0x594",
+     "sha256": "a0060b4a4184cef615b76717de34bab69960bbe5a13d9a0a9a1c05c6757ef937",
+     "load_addr": "0x8004eaac",
+     "entries": [
+      "0x8004eaac"
+     ]
+    }
+   ]
   }
  ],
- "expected_records": 15,
+ "expected_records": 21,
  "static_output": "generated/overlays_static.c",
  "generic_exclude_files": [
   {
    "files": [
+    "MMV3/INTRO/INTRO.EXE",
     "MMV3/FRONTEND/FRONTEND.ENG",
     "MMV3/FRONTEND/FRONTEND.FRA",
+    "MMV3/FRONTEND/FRONTEND.GER",
     "MMV3/FRONTEND/FRONTEND.ITA",
     "MMV3/FRONTEND/FRONTEND.SPA"
    ],
-   "reason": "Left interpreted for now: psxrecomp-game cannot build these images yet (exact-entry ownership does not converge, then the CFG pass runs out of memory or the generated-C audit fails). See RetroPortingToolKit/psxrecomp#1130. FRONTEND.GER builds."
+   "reason": "Not in the kit profile: compiled in the background while the game runs. See RetroPortingToolKit/psxrecomp#1130 for the front ends."
+  }
+ ],
+ "mod_packages": [
+  {
+   "name": "high-frame-rate",
+   "manifest": "aot/hfr/manifest.toml",
+   "manifest_sha256": "43e38072c4b5fcba5f9f2853920e12d8e067f90f00303d5939e1e47d53016d9e",
+   "id": "mmv3.high-frame-rate",
+   "version": "1.0.0",
+   "features": {
+    "high-frame-rate": {
+     "mode": "smooth"
+    }
+   },
+   "plugins": [
+    "mmv3.high-frame-rate"
+   ]
   }
  ]
 }

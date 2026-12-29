@@ -10,7 +10,73 @@
  /* main.cpp — Phase 3 runtime entry point.
   *
   * Loads BIOS ROM, initializes CPU state + SDL display, calls into
-@@ -10564,8 +10567,22 @@
+@@ -3035,8 +3038,16 @@
+ /* DRC bridge. Producer (sdl_audio_pump) runs on the main loop thread under
+  * SDL_LockAudioDevice; consumer (sdl_drc_callback) runs on the SDL audio
+  * thread. */
+ static rab_bridge s_drc;
++
++// The callback owns the bridge during a pull. Export just an expiry time,
++// never a sample pointer, a fill counter or the bridge itself.
++static std::atomic<uint64_t> hfr_audio_until{0};
++
++extern "C" uint64_t mmv3_hfr_audio_until(void) {
++    return hfr_audio_until.load(std::memory_order_relaxed);
++}
+ #if PSX_HAS_DIAGNOSTIC_RINGS
+ /* Per-bridge consumer diagnostics. Overflow state is producer-owned; request,
+  * underrun and resume state is consumer-owned. Each event kind logs at most
+  * four times per second, without changing the shared bridge's audio behavior. */
+@@ -3137,9 +3148,25 @@
+
+ static void sdl_drc_callback(void* /*user*/, Uint8* stream, int len) {
+     if (!s_drc_ready) { std::memset(stream, 0, (size_t)len); return; }
+     int frames = len / (int)(2 * sizeof(int16_t)); /* stereo S16 */
++    const auto underruns = s_drc.stats.underrun_events;
++    const bool primed = s_drc.primed;
+     rab_pull(&s_drc, reinterpret_cast<int16_t*>(stream), frames);
++    if constexpr (std::atomic<uint64_t>::is_always_lock_free) {
++        if (mmv3_hfr_interpolating() && s_drc.cfg.host_rate > 0) {
++            constexpr uint64_t field =
++                (UINT64_C(1000000000) * PSX_VBLANK_CYCLES_PAL + PSX_BOARD_CPU_HZ / 2) /
++                PSX_BOARD_CPU_HZ;
++            // Two device pulls plus two fields, capped for small target buffers.
++            const double floor_ms = 2000.0 * frames / s_drc.cfg.host_rate + 2e-6 * field;
++            const double low_ms = std::min(s_drc.cfg.target_ms * .6, floor_ms);
++            if (s_drc.stats.underrun_events != underruns ||
++                ((primed || s_drc.primed) && rab_fill_ms(&s_drc) < low_ms)) {
++                hfr_audio_until.store(rt_now_ns() + 3 * field, std::memory_order_relaxed);
++            }
++        }
++    }
+     /* T3 tap in bridge mode: the exact device-rate bytes the host consumes.
+      * This callback is the tap's single writer while the bridge is active. */
+     audio_trace_pcm(AUDIO_TAP_HOST, reinterpret_cast<const int16_t*>(stream),
+                     frames);
+@@ -4458,9 +4485,11 @@
+         const char *e = std::getenv("PSX_VBLANK_LOCK");
+         g_vblank_lock = !(e && e[0] == '0');
+     }
+     uint64_t phase = 0, period = 0, seq = 0;
+-    const int usable = g_vblank_lock > 0 && g_gl_active && g_present_thread &&
++    // The HFR presenter already schedules swaps against the PAL clock.
++    const int usable = !mmv3_hfr_interpolating() &&
++        g_vblank_lock > 0 && g_gl_active && g_present_thread &&
+         g_guest_frame_period_ms > 0.0 &&
+         gl_renderer_native_present_phase(&phase, &period, &seq) && period > 0;
+     int k = 0;
+     double per_ms = 0.0;
+@@ -4959,8 +4988,9 @@
+      * the samples it produced; nothing here changes SPU state, so host
+      * backpressure, a missing device or a dropped burst cannot fork peers. */
+     spu_catch_up();
+     if (g_audio_cycle_resync) {
++        hfr_audio_until.store(0, std::memory_order_relaxed);
+         /* Savestate/rewind load: queued output belongs to the old timeline. */
+         spu_output_flush();
+         g_audio_cycle_resync = 0;
+         if (legacy && sdl_audio_device)
+@@ -10705,8 +10708,22 @@
                          toggle_live_pad_mode(s);
          } else if (ev.type == SDL_MOUSEBUTTONDOWN) {
              latch_mouse_button_down(ev.button);
@@ -33,7 +99,7 @@
              const SDL_Keymod mod = ev.key.mod;
              const SDL_Keycode key = ev.key.key;
              const SDL_Scancode scancode = ev.key.scancode;
-@@ -11377,8 +11394,9 @@
+@@ -11528,8 +11545,9 @@
                  display_fps = g_frame_interpolation_fps > 0
                      ? (double)g_frame_interpolation_fps
                      : g_host_refresh_hz;
@@ -43,7 +109,7 @@
                  char title[256];
                  if (display_fps > 0.0) {
                      snprintf(title, sizeof(title),
-@@ -11388,9 +11406,8 @@
+@@ -11539,9 +11557,8 @@
                      snprintf(title, sizeof(title), "%s  [Game %.0f fps %.2fx]",
                               s_fps_base_title.c_str(), fps, speed);
                  }
@@ -53,7 +119,7 @@
                      const double sfps = cadence.fps;
                      const unsigned hitch = cadence.hitches, worst = cadence.max_us / 1000;
                      size_t l = strlen(title);
-@@ -11400,9 +11417,17 @@
+@@ -11551,9 +11568,17 @@
                  SDL_SetWindowTitle(sdl_window, title);
              }
              if (!g_headless) {
@@ -72,7 +138,7 @@
                               "Game %.0f FPS  %.2fx | Display %.0f FPS",
                               fps, speed, display_fps);
                  } else {
-@@ -15997,8 +16022,9 @@
+@@ -16194,8 +16219,9 @@
              for (int i = 0; i < feature_count; ++i) {
                  RecompLauncherCModFeature feature{};
                  if (!mods->feature_get(mods->ctx, i, &feature) || !feature.enabled)
@@ -82,7 +148,7 @@
                   * of the published plan. */
                  if (PSXRecompV4::mod_runtime_feature_host_only(feature.package_id,
                                                                 feature.id))
-@@ -19138,13 +19164,12 @@
+@@ -19335,13 +19361,12 @@
          gi->base_aspect_presets = ratios;
          gi->valid_base_aspect = valid_base_aspect;
          gi->base_aspect_hint = "Enter W:H from 1:2 to 4:1, with up to four digits per number.";
@@ -100,7 +166,7 @@
          gi->num_renderers = vulkan_offered_b ? 3 : 2;
          gi->settings_bindings = 1;
          gi->assist_binding_labels = kPsxHostShortcutLabels;
-@@ -20744,8 +20769,9 @@
+@@ -21047,8 +21072,9 @@
      bool       bios_hle_keep_intro = false;
      /* The three above as the game's game.toml states them, before
       * settings.toml and the launcher change them: a netplay session boots
@@ -110,7 +176,7 @@
      bool       game_bios_hle  = false;
      bool       game_bios_hle_keep_intro = false;
      /* Text-image guard source, captured at config load; armed after the disc
-@@ -21003,8 +21029,10 @@
+@@ -21312,8 +21338,10 @@
              g_frame_generation_method = gc.runtime.video_frame_generation_method;
              /* [timing] guest_cycle_scale is a title constant from game.toml
               * (no player setting). PSX_GUEST_CYCLE_SCALE overrides it for
@@ -121,7 +187,7 @@
              {
                  extern int g_psx_gcs_batch;
                  const char *gb = getenv("PSX_GCS_BATCH");
-@@ -23084,9 +23112,19 @@
+@@ -23653,9 +23681,20 @@
          // must not change guest-visible culling independently on one peer.
          g_picture = netplay ? kOriginalAspect : g_preferred_base;
          g_vertical_trim = 0;
@@ -135,13 +201,14 @@
 +        }
 +        mmv3_hfr_begin_session();
          mod_runtime_activate_plugins();
-+        if (!mmv3_hfr_apply(netplay, hfr_has_title_gates)) return false;
++        if (!mmv3_hfr_apply(netplay, hfr_has_title_gates))
++            return mod_session_failed("High Frame Rate could not be started.");
 +        if (mmv3_hfr_interpolating()) g_video_vsync = 0;
  #ifdef PSX_SPEEDRUN
          if (!psx_mod_feature_active(PSX_RUN_ID, "recording") || netplay) {
-             std::fprintf(stderr, "psxrecomp: speedrun requires local recording.\n");
-             return false;
-@@ -23557,8 +23595,14 @@
+             return mod_session_failed("A speedrun needs its local recording turned on.");
+         }
+@@ -24127,8 +24166,14 @@
                                    "(redraw|reprojection)\n", e);
      }
      if (const char* e = std::getenv("PSX_RENDER_THREAD_FRAMES"))

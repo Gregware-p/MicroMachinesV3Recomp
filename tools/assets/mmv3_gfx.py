@@ -16,7 +16,7 @@ VRAM model: 1024x512 halfwords; load_tim() puts the CLUT and image at their own 
 Families in the catalog: track_tiles, track_textures, sprites, font, hud, car_skins, car_palettes,
   frontend (FRONTEND/*.DAT), screens (PRERACE/PRESENT/RESULTS/TROPHY), palettes, other.
 """
-import sys, os, struct, zlib, json, hashlib
+import sys, os, re, struct, zlib, json, hashlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mmv3_dat
 
@@ -151,6 +151,66 @@ def iter_sources(mmv3):
         if f.endswith('.DAT'):
             for i, (o, t, tb) in enumerate(scan_tims(open(os.path.join(fe, f), 'rb').read())):
                 yield 'frontend', 'FRONTEND/' + f, 0, i, 'off%d' % o, tb
+
+PROGRAMS = re.compile(r'BOOT\.EXE|INTRO/INTRO\.EXE|FRONTEND/FRONTEND\.(ENG|FRA|GER|ITA|SPA)')
+
+def iter_programs(mmv3):
+    """the same for the pictures inside the game's programs: the language screen, the intro and the menus of each language"""
+    for d in ('', 'FRONTEND', 'INTRO'):
+        folder = os.path.join(mmv3, d)
+        for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+            rel = d + '/' + f if d else f
+            if not PROGRAMS.fullmatch(rel): continue
+            with open(os.path.join(folder, f), 'rb') as h: b = h.read()
+            for i, (o, t, tb) in enumerate(scan_tims(b)): yield 'programs', rel, 0, i, 'off%d' % o, tb
+
+def changed(before, d):
+    """a picture stored as changes to the one before: FF n = keep n + 3 bytes, any other byte = the new value; None when it does not fit"""
+    o = bytearray(before); p = i = 0
+    while i < len(d):
+        c = d[i]; i += 1
+        if c == 255 and i < len(d): p += d[i] + 3; i += 1
+        elif p >= len(o): return None
+        else: o[p] = c; p += 1
+    return bytes(o)
+
+def animation(b, o):
+    """the animation at offset o of a menu program: (x, y, w, h, [pictures]), or None when there is none.
+    u32 size, u16 pictures, u16 ticks, u32 0, 8 unknown bytes, then u16 x, y, w (in 16 bit units), h of the place in video memory; then the offsets
+    of the blocks, counted from here: one for each picture, one that leads back to the start, and those of a second movement in some. An offset
+    can come back. Block: u32 kind (0 whole picture, 1 the one before again, 2 changes to it), u32 length, data."""
+    if o + 32 > len(b): return None
+    size, n, ticks, zero, x, y, w, h = struct.unpack_from('<IHHI8x4H', b, o); at = o + 28; first = struct.unpack_from('<I', b, at)[0]
+    if zero or not (0 < n < 64 and 0 < w <= 64 and 0 < h <= 256 and x < 1024 and y < 512 and 32 < size <= len(b) - o): return None
+    if first & 3 or not 4 * (n + 1) <= first <= 400 or first > size: return None
+    out = []
+    for k in struct.unpack_from('<%dI' % (first // 4), b, at):
+        if k + 8 > size: return None
+        kind, length = struct.unpack_from('<II', b, at + k); d = b[at + k + 8:at + k + 8 + length]
+        if at + k + 8 + length > o + size + 4: return None
+        if kind == 0 and length == w * 2 * h: out.append(d)
+        elif kind == 1 and out: out.append(out[-1])
+        elif kind == 2 and out: out.append(changed(out[-1], d))
+        else: return None
+        if out[-1] is None: return None
+    return x, y, w, h, out
+
+def iter_animations(mmv3):
+    """yield like iter_programs for the moving figures of the menus. Each uses the palettes of the normal picture that has the same place and size."""
+    folder = os.path.join(mmv3, 'FRONTEND')
+    for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+        if not PROGRAMS.fullmatch('FRONTEND/' + f): continue
+        with open(os.path.join(folder, f), 'rb') as h: b = h.read()
+        place = {}
+        for o, t, tb in scan_tims(b):
+            if t['mode'] == 0 and t['clut'] and t['img']: place.setdefault(tuple(t['img'][k] for k in 'xywh'), tb[:8 + struct.unpack_from('<I', tb, 8)[0]])
+        n = 0
+        for o in range(0, len(b) - 32, 4):
+            if b[o + 8:o + 12] != b'\0\0\0\0' or b[o + 5] or not b[o + 4]: continue
+            a = animation(b, o)
+            if not a or a[:4] not in place: continue
+            for d in a[4]:
+                yield 'programs', 'FRONTEND/' + f, 1, n, 'off%d' % o, place[a[:4]] + struct.pack('<IHHHH', 12 + len(d), *a[:4]) + d; n += 1
 
 def cmd_textures(mmv3, out):
     cat = {}; fam_count = {}

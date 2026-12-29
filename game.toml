@@ -18,6 +18,8 @@ out_dir = "disc"
 bin_name = "Micro Machines V3 (Europe) (En,Fr,De,Es,It) (EDC).bin"
 cue_name = "Micro Machines V3 (Europe) (En,Fr,De,Es,It) (EDC).cue"
 boot_exe = "SLES_000.16"
+# another pressing of the disc with the same game program is accepted
+known_boot_sha256 = ["db52c981f55bf0c7809fdf3b9afde5c610e4ec3784a0a04ee92d8afcc445fa77"]
 known_sizes = [674461872]
 known_md5 = [
   "e7d75f2477ab7f976f665fce7dea3f66",
@@ -36,7 +38,9 @@ strict = true
 # mmv3.widescreen instruction hook: right after the race overlay's root
 # screen-window builder returns (FRA ENG GER ITA SPA; words differ per language
 # and are checked at registration and at run time).
-mod_instruction_sites = ["0x8004B908", "0x8004B858", "0x8004B8B0", "0x8004BA5C", "0x8004BA4C"]
+mod_instruction_sites = ["0x8004B908", "0x8004B858", "0x8004B8B0", "0x8004BA5C", "0x8004BA4C",
+    # HD shadows (mmv3_shadows.c): after each shadow cell, after the last object, five languages
+    "0x8006D15C", "0x8006C5CC", "0x8006D1F4", "0x8006C664", "0x8006D1A0", "0x8006C610", "0x8006D3EC", "0x8006C85C", "0x8006D374", "0x8006C7E4"]
 
 [runtime]
 window_title = "Micro Machines V3 Recompiled"
@@ -62,6 +66,11 @@ idle_skip_poll_sites = [
 [video]
 renderer = "opengl"
 aspect_ratio = "4:3"
+# This game copies its menu pictures around in VRAM: the renderer keeps the HD map and titles in place for it only.
+hd_menu_profile = "micro-machines-v3"
+# The console's 4x4 dithering is drawn on its own grid: at 4x it covers every texture with dots 4 pixels wide.
+# Off shows no bands of colour here; the player can turn it back on in the settings.
+dithering = "off"
 
 # Only read while the mmv3.widescreen mod selects a wider aspect; 4:3 is stock.
 # gte_game_mode stays off: the pre-race screen projects a 3D stopwatch, and the

@@ -4,6 +4,8 @@ Launch Micro_Machines_V3 on Windows, or the AppImage on Linux, and choose your
 legally owned Micro Machines V3 disc when prompted. No game disc or retail BIOS
 image is included. OpenBIOS is bundled.
 
+With the American disc (SLUS-00559), launch Micro_Machines_V3_USA instead.
+
 Use the launcher to configure controls and mods. Internal Resolution starts
 at 4x on a fresh profile; its 1x through 32x choices remain subject to your
 GPU's texture and memory limits. Existing saved choices remain yours.

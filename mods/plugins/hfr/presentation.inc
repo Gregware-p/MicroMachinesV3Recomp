@@ -41,6 +41,7 @@ static struct {
     GLuint image[2], flow[5], mipmapped;
     GLuint volumes, faces, mesh_texture, atlas;
     int duplicate, results, credits_scroll, masks, mask_width, mask_height;
+    int share_ready, share_previous;
     int width, height, flow_width, flow_height, multiple, previous_scene, error, native_preview,
         map_ready, reference;
     HdClock clock;
@@ -50,10 +51,13 @@ static struct {
 static void hd_bind_texture(GLuint program, int unit, const char *name, GLuint texture);
 #include "menus.inc"
 #include "volumes.inc"
+#include "share.inc"
 
 static void gl_window_swap(void);
+#include "pacing.inc"
 
 static void hd_close(void) {
+    hd_pacing_close();
     if (hd.program) {
         p_glDeleteProgram(hd.program);
     }
@@ -113,6 +117,7 @@ static void hd_init(void) {
     if (glGetError() != GL_NO_ERROR) {
         goto fail;
     }
+    hd_pacing_init();
     hd.multiple = n;
     fprintf(stdout, "High Frame Rate: OpenGL x%d (%d fps)\n", n, HD_HZ * n);
     return;
@@ -135,14 +140,6 @@ static void hd_bind_texture(GLuint program, int unit, const char *name, GLuint t
     p_glActiveTexture(PSXGL_TEXTURE0 + unit);
     glBindTexture(GL_TEXTURE_2D, texture);
     p_glUniform1i(p_glGetUniformLocation(program, name), unit);
-}
-
-static void hd_present_at(uint64_t deadline_ns) {
-    uint64_t now = rt_now_ns();
-    if (deadline_ns > now) {
-        SDL_DelayPrecise(deadline_ns - now);
-    }
-    gl_window_swap();
 }
 
 static void hd_zone(GLuint program, const float zone[4]) {
@@ -260,7 +257,7 @@ static int hd_resize(int w, int h) {
 // The presenter owns each pair for one PAL interval. Build the draw and face lists once for
 // all phases.
 typedef struct {
-    int menu_layers, volume, faces, label_count;
+    int menu_layers, volume, faces, label_count, share_layers;
     HdVolume bounds;
     float zone[4];
 } HdFramePair;
@@ -274,7 +271,15 @@ static int hd_draw_phase(const HdScene *p, const HdFramePair *pair, float phase,
         p_glUseProgram(hd.menu);
         glViewport(p->lx, p->ly, p->lw, p->lh);
         glClear(GL_COLOR_BUFFER_BIT);
-        if (hd.credits_scroll) {
+        if (faces) {
+            // The mesh pass uses the same unit. The sampler is already set.
+            p_glActiveTexture(PSXGL_TEXTURE0 + 8);
+            glBindTexture(GL_TEXTURE_2D, hd.atlas);
+        }
+        if (pair->share_layers) {
+            p_glUniform1f(p_glGetUniformLocation(hd.menu, "phase"), phase);
+            hd_draw_layers(0, menu_layers);
+        } else if (hd.credits_scroll) {
             float difference = .5f * ((hd.credits_scroll > 0) - phase);
             p_glUniform1f(p_glGetUniformLocation(hd.menu, "phase"), difference);
             hd_draw_layers(hd.masks, 1 + p->glyph_count);
@@ -360,8 +365,27 @@ static int hd_save_background(const HdScene *p, int scene, int continuous, int w
 static void hd_build_pair(HdFramePair *pair, const HdScene *p, int slot) {
     int scene = p->scene;
     pair->volume = hd_volume_region(&hd_previous_scene, p, hd.width, hd.height, pair->zone);
+    int stationary = 0;
     if (hd.volumes) {
-        pair->faces = hd_pair_faces(&hd_previous_scene, p, &hd_meshes[slot], &pair->bounds);
+        pair->faces = hd_pair_faces(&hd_previous_scene, p, &hd_meshes[slot],
+                                   &pair->bounds, &stationary);
+    }
+    if (p->model_type == HD_PAD_SHARING) {
+        pair->share_layers = hd_share_build(&hd_previous_scene, p, slot,
+                                           stationary && !pair->volume);
+        if (pair->share_layers) {
+            pair->menu_layers = pair->share_layers;
+            return;
+        }
+        // The team title moves while the controller is still turning.
+        // The pre-model image is the clean background under the title.
+        if (p->faces && hd_previous_scene.model_type == HD_PAD_SHARING) {
+            if (pair->faces && !p->share_count && hd_share_top(p) == 256) {
+                hd.results = 1;
+                pair->menu_layers = hd_match_draws(&hd_previous_scene, p);
+            }
+            return;
+        }
     }
     if (pair->faces && p->model_type == HD_PRIZE) {
         pair->label_count = hd_previous_scene.foreground_count;
@@ -369,7 +393,10 @@ static void hd_build_pair(HdFramePair *pair, const HdScene *p, int slot) {
             HdRect r = hd_previous_scene.labels[i];
             hd_add_draw(i, r, r, HD_MODE_LABEL, 1);
         }
-    } else if (scene != HD_TROPHY && (!p->faces || p->model_type == HD_TIME_TRIAL) &&
+    } else if (scene != HD_TROPHY &&
+               (!p->faces || p->model_type == HD_TIME_TRIAL ||
+                (p->model_type == HD_BOXES && hd_previous_scene.model_type == HD_BOXES &&
+                 hd_has_blocks(&hd_previous_scene, p))) &&
                p->model_type != HD_MAGNIFIER) {
         hd.credits_scroll = hd_credits_scroll(&hd_previous_scene, p);
         if (hd.credits_scroll) {
@@ -440,12 +467,45 @@ static int hd_prepare_motion(int slot, const HdScene *p, int scene, GLuint a, GL
     return panel;
 }
 
+static void hd_draw_slots(int slot, const HdScene *p, const HdFramePair *pair,
+                          int scene, int panel) {
+    const HdInterval *interval = &pace.interval;
+    const HdTimeline *t = &pace.timeline;
+    for (int j = 1; j < interval->phases; ++j) {
+        if (hd_pressure(rt_now_ns())) break;
+        if (t->recovery) {
+            int fraction = 4 - (int)t->recovery;
+            if (j * fraction / 4 == (j - 1) * fraction / 4) continue;
+        }
+        uint64_t due = interval->first + (j - 1) * interval->step;
+        if (!hd_admit(due, 0)) continue;
+        hd_timer_begin(HD_DRAW);
+        float phase = (float)j / interval->phases;
+        int ok = hd_draw_phase(p, pair, phase, scene, panel);
+        if (ok) hd_osd_blit(slot);
+        hd_timer_end(HD_DRAW);
+        if (!ok) break;
+        glFlush();
+        // A rejected backbuffer is overwritten by the next pose or
+        // the unconditional native blit. Never advance the guest here.
+        if (!hd_admit(due, 1)) continue;
+        hd_wait_until(hd_later(due - t->lead, t->last_swap + interval->step / 4));
+        uint64_t now = rt_now_ns();
+        if (hd_pressure(now) || !interval->native_at) break;
+        if (now < due + interval->step * 3 / 4 && now + pace.swap < interval->end)
+            hd_swap();
+    }
+}
+
 static void hd_interpolate_frames(int slot, int w, int h) {
+    pace.interval = (HdInterval){0};
+    hd_poll_timers();
     hd.results = hd.credits_scroll = hd.duplicate = 0;
     if (!hd.multiple || hd.error) {
         return;
     }
-    if (hd.generation != hd_slots[slot].generation) {
+    if (hd.generation != hd_slots[slot].generation || w != hd.width || h != hd.height) {
+        hd_pacing_reset();
         hd.generation = hd_slots[slot].generation;
         hd.previous_scene = HD_NONE;
         hd.clock = (HdClock){0};
@@ -497,7 +557,8 @@ static void hd_interpolate_frames(int slot, int w, int h) {
     int continuous = hd.previous_scene == scene;
     // Results drive rotation outside the race loop. A draw can span two VBlanks. Use the field
     // number from the presentation command even in deferred rendering.
-    if (continuous && (scene == HD_TROPHY || p->faces || p->model_type == HD_MAGNIFIER)) {
+    if (continuous && (scene == HD_TROPHY || scene == HD_LANGUAGE_FLAGS || p->faces ||
+                       p->model_type == HD_MAGNIFIER)) {
         uint32_t difference = hd_slots[slot].pal - hd.pal;
         if (difference == 2) {
             duration = 2;
@@ -506,6 +567,9 @@ static void hd_interpolate_frames(int slot, int w, int h) {
         }
     }
     hd.pal = hd_slots[slot].pal;
+    if (!continuous || scene != HD_TRACK_MENU || p->model_type != HD_PAD_SHARING ||
+        hd_previous_scene.model_type != HD_PAD_SHARING)
+        hd.share_ready = hd.share_previous = 0;
     int collection = hd_save_background(p, scene, continuous, w, h);
     hd_osd_read_composite(slot);
     if (scene != HD_RACE) {
@@ -534,7 +598,13 @@ static void hd_interpolate_frames(int slot, int w, int h) {
         hd.clock.next_ns = 0;
         return;
     }
-    int panel = hd_prepare_motion(slot, p, scene, a, b, &pair, zoom, collection);
+    // Keep endpoint history even if the entire interval is dropped. Only
+    // credits also need the menu pass to compose the original frame.
+    int reserve = !continuous && (scene == HD_TROPHY || p->model_type == HD_MAGNIFIER);
+    int allow = hd_begin_interval(duration, reserve);
+    int prepare = (continuous && allow) || hd.credits_scroll;
+    if (prepare) hd_timer_begin(HD_PREPARE);
+    int panel = prepare ? hd_prepare_motion(slot, p, scene, a, b, &pair, zoom, collection) : 0;
     if (hd.error || panel < 0) {
         hd.previous_scene = HD_NONE;
         hd.clock.next_ns = 0;
@@ -548,7 +618,10 @@ static void hd_interpolate_frames(int slot, int w, int h) {
             hd_exchange_canvas(&hd_canvas_history, &hd_canvas_slots[slot]);
         }
     }
-    if (pair.label_count) {
+    if (!prepare) goto restore;
+    if (pair.share_layers) {
+        hd_share_upload(slot, pair.share_layers, a, b);
+    } else if (pair.label_count) {
         hd_upload_draws(slot, pair.label_count, a, b);
     } else if (pair.menu_layers || panel) {
         int sprites = !panel && !pair.volume && !pair.faces && !hd.credits_scroll;
@@ -563,25 +636,22 @@ static void hd_interpolate_frames(int slot, int w, int h) {
         }
     }
     if (pair.faces) {
-        hd_prepare_faces(slot, a, b, pair.faces, pair.bounds, pair.menu_layers, pair.label_count);
+        hd_prepare_faces(slot, a, b, pair.faces, pair.bounds, pair.menu_layers);
     }
-    int reserve = !continuous && (scene == HD_TROPHY || p->model_type == HD_MAGNIFIER);
-    uint64_t start = hd_schedule(&hd.clock, rt_now_ns(), duration, reserve);
-    // Maintain the delay during a hold. The next movement still gets its full 20 ms without
-    // inserting static frames.
-    int phases = duration * hd.multiple;
-    for (int j = 1; continuous && j < phases; ++j) {
-        float phase = (float)j / phases;
-        if (!hd_draw_phase(p, &pair, phase, scene, panel)) {
-            break;
-        }
-        hd_osd_blit(slot);
-        glFlush();
-        hd_present_at(start + (uint64_t)HD_FIELD_NS * (j - 1) / hd.multiple);
-    }
-done:
+    hd_timer_end(HD_PREPARE);
+    if (allow && continuous) hd_draw_slots(slot, p, &pair, scene, panel);
+restore:
+    // Copy only after the last use of the previous card strip. The
+    // per-slot page can be recycled as soon as the return fence signals.
+    hd.share_previous = hd.share_ready && p->share_count && hd_share_strip(slot, 1);
     p_glUseProgram(0);
     p_glActiveTexture(PSXGL_TEXTURE0);
+    return;
+done:
+    if (prepare) hd_timer_end(HD_PREPARE);
+    pace.interval = (HdInterval){0};
+    hd.share_ready = hd.share_previous = 0;
+    goto restore;
 }
 
 static void hd_finish_credits(int slot) {
@@ -602,7 +672,6 @@ static void hd_original(void) {
     if (hd.duplicate) {
         return;
     }
-    uint64_t deadline_ns =
-        hd.clock.next_ns && hd.multiple ? hd.clock.next_ns - HD_FIELD_NS / hd.multiple : 0;
-    hd_present_at(deadline_ns);
+    if (!hd.error && !hd_pressure(rt_now_ns())) hd_wait_until(pace.interval.native_at);
+    hd_swap();
 }

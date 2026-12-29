@@ -1,6 +1,8 @@
 #ifndef MMV3_HFR_H
 #define MMV3_HFR_H
 
+#include <stdint.h>
+
 #define MMV3_HFR_PACKAGE "mmv3.high-frame-rate"
 #define MMV3_HFR_FEATURE "high-frame-rate"
 #define MMV3_HFR_MAX_MULTIPLE 20
@@ -26,6 +28,12 @@ typedef struct {
 } Mmv3HfrOptions;
 
 extern Mmv3HfrOptions mmv3_hfr;
+
+/* Title-local runtime adapters. Timing signals are advisory only. */
+uint64_t mmv3_hfr_audio_until(void);
+uint64_t mmv3_hfr_wait_since(void);
+struct GpuRenderBackend;
+int mmv3_hfr_defer_upload(const struct GpuRenderBackend *backend, int x, int y, int w, int h);
 
 void mmv3_hfr_begin_session(void);
 int mmv3_hfr_apply(int netplay, int has_title_gates);

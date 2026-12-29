@@ -52,11 +52,19 @@ typedef struct {
 } ZoomSite;
 
 static const ZoomSite k_sites[] = {
+#ifdef MMV3_AMERICAN_DISC
+    {"ENG", 0x8008723Cu, 0x80021B48u, 0x8004BC9Cu, 0x8F900F40u, 3504u},
+    {"FRA", 0x80086F48u, 0x80021B5Cu, 0x8004BD0Cu, 0x8F900F14u, 3460u},
+    {"GER", 0x80086E9Cu, 0x80021AB4u, 0x8004BC64u, 0x8F900F00u, 3440u},
+    {"ITA", 0x800870E4u, 0x80021C54u, 0x8004BE04u, 0x8F900EE0u, 3408u},
+    {"SPA", 0x80086230u, 0x8002185Cu, 0x8004B9F8u, 0x8F900F08u, 3448u},
+#else
     {"ENG", 0x8008613Cu, 0x800216ACu, 0x8004B858u, 0x8F900F3Cu, 3500u},
     {"FRA", 0x80086200u, 0x8002175Cu, 0x8004B908u, 0x8F900F40u, 3504u},
     {"GER", 0x80086198u, 0x80021704u, 0x8004B8B0u, 0x8F900F24u, 3476u},
     {"ITA", 0x8008647Cu, 0x800218B0u, 0x8004BA5Cu, 0x8F900F04u, 3444u},
     {"SPA", 0x8008638Cu, 0x800218A0u, 0x8004BA4Cu, 0x8F900F08u, 3448u},
+#endif
 };
 #define N_SITES (sizeof k_sites / sizeof k_sites[0])
 static const uint32_t k_geom_guard[4] = {0x48C4D000u, 0x03E00008u, 0x00000000u, 0x48C4D800u};

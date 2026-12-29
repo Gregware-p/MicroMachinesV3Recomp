@@ -24,13 +24,6 @@ static void hd_upload_draws(int slot, int n, GLuint a, GLuint b) {
     p_glUseProgram(g);
     hd_bind_texture(g, 0, "previous_frame", a);
     hd_bind_texture(g, 1, "next_frame", b);
-    // The separate 3D pass shares this upload when a label covers the mesh.
-    if (p->faces) {
-        p_glActiveTexture(PSXGL_TEXTURE0 + 2);
-        glBindTexture(GL_TEXTURE_2D, hd.layer_textures[0]);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, VRAM_W, VRAM_H, PSXGL_RED_INTEGER,
-                        GL_UNSIGNED_SHORT, hd_scene_slots[slot].pixels);
-    }
     hd_bind_texture(g, 3, "draws", hd.layer_textures[1]);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, HD_DRAW_COLUMNS, n, GL_RGBA, GL_FLOAT, hd_draws);
     hd_bind_texture(g, 8, "atlas", hd.atlas);

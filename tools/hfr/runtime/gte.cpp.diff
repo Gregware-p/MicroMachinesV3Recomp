@@ -6,7 +6,7 @@
  #include "gte.h"
  #include "psx_diagnostics_policy.h"
  #include "gte_presentation.h"
-@@ -1002,8 +1003,9 @@
+@@ -1003,8 +1004,9 @@
  //   IR1/IR2  = limB(MAC, lm)
  //   IR3 FLAG = limB(MAC3_unshifted SAR 12, lm=0); stored IR3 = limB(MAC3, lm)
  //   SZ3      = limE(MAC3_unshifted SAR 12)   — always >>12, independent of sf
@@ -16,7 +16,7 @@
      const int  shift = gte_instr_sf(instr);
      const bool lm    = gte_instr_lm(instr);
 
-@@ -1223,8 +1225,11 @@
+@@ -1224,8 +1226,11 @@
              pgxp_gte_set_projection(&projection);
          }
      }

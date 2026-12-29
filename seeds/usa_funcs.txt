@@ -1,0 +1,11 @@
+# Auto-scanned JAL targets (+ entry) from SLUS_005.59
+# entry=0x80018028 load=0x80018000 text_size=0x1000
+# First-pass only — add overlay / runtime discoveries as you decomp.
+0x80018028
+0x8001814C
+0x80018174
+0x800181BC
+0x800181CC
+0x800181DC
+0x800181EC
+0x800181FC

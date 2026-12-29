@@ -1,7 +1,9 @@
 // Render thread. Pack only the sprite occurrences on this page.
 // The normal texture shader samples the bound image, including cache-only hits,
-// UV windows, subrects, mirroring, native VRAM and the live palette. Its third
-// pass writes unmodulated RGB and a class (empty, blended, opaque).
+// UV windows, subrects, mirroring, native VRAM and the live palette. Compiled
+// a second time with HFR_CAPTURE, it writes unmodulated RGB and a class (empty,
+// blended, opaque). The game keeps the framework's program, text for text: one
+// more early return there made Apple's compiler draw the shadows black.
 #include "sampling.inc"
 
 typedef struct {
@@ -26,7 +28,35 @@ typedef struct {
 } HdCanvasBatch;
 
 static HdCanvasBatch hd_batches[2];
-static GLint hd_footprint = -1;
+static GLuint hd_capture_prog;
+static GLint hd_capture_aniso, hd_capture_accurate, hd_capture_shift, hd_footprint;
+
+// With the options of this session, on a new context.
+static void hd_make_capture(void) {
+    static const char define[] = "#version 330\n#define HFR_CAPTURE 1\n";
+    hd_capture_prog = 0;
+    if (!mmv3_hfr.menus) return;
+    const char *body = strchr(TEX_FS, '\n') + 1;
+    char *code = malloc(sizeof define + strlen(body));
+    if (!code) return;
+    strcpy(code, define);
+    strcat(code, body);
+    const GLuint p = build_program_ex(TEX_VS, code, 1);
+    free(code);
+    if (!p) return;
+    p_glUseProgram(p);
+    p_glUniform1i(p_glGetUniformLocation(p, "u_vram"), 0);
+    p_glUniform1i(p_glGetUniformLocation(p, "u_palette"), 1);
+    p_glUniform1i(p_glGetUniformLocation(p, "u_hd_texture"), 2);
+    p_glUniform1f(p_glGetUniformLocation(p, "u_xhalf"), 512.f);
+    p_glUniform1f(p_glGetUniformLocation(p, "u_xscale"), 1.f);
+    hd_capture_aniso = p_glGetUniformLocation(p, "u_aniso");
+    hd_capture_accurate = p_glGetUniformLocation(p, "u_accurate");
+    hd_capture_shift = p_glGetUniformLocation(p, "u_shift");
+    hd_footprint = p_glGetUniformLocation(p, "u_hfr_footprint");
+    p_glUseProgram(0);
+    hd_capture_prog = p;
+}
 
 static void hd_reset_canvases(int page) {
     HdCanvasBatch *b = hd_batches + page;
@@ -280,6 +310,7 @@ static void hd_flush_canvases(void) {
         if (!b->count) continue;
         int count = b->count;
         b->count = b->stamps = 0;
+        if (!hd_capture_prog) hd_pages[page].incomplete = 1;
         if (hd_pages[page].incomplete) continue;
         HdSurface *s = hd_canvas_pages + page;
         p_glBindFramebuffer(PSXGL_DRAW_FRAMEBUFFER, s->fbo);
@@ -292,14 +323,17 @@ static void hd_flush_canvases(void) {
             glClear(GL_COLOR_BUFFER_BIT);
             b->clear = 0;
         }
-        p_glUniform1i(s_uSemipass, 3);
+        p_glUseProgram(hd_capture_prog);
+        p_glUniform1i(hd_capture_aniso, s_tex_aniso);
+        p_glUniform1i(hd_capture_accurate, s_accurate_blend);
+        p_glUniform1f(hd_capture_shift, s_shift_hr);
         // Restore the guest sample offset in UV space along both derivatives.
         // The texture footprint is measured in original HR pixels.
         p_glUniform2f(hd_footprint, (float)b->scale / s_hr_scale, b->scale * s_shift_hr);
         p_glBufferData(PSXGL_ARRAY_BUFFER, count * sizeof b->vertices[0], b->vertices,
                        PSXGL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLES, 0, count);
-        p_glUniform1i(s_uSemipass, 0);
+        p_glUseProgram(s_tex_prog);
         hr_begin(1);
     }
 }
