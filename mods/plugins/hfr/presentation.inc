@@ -285,10 +285,24 @@ static int hd_draw_phase(const HdScene *p, const HdFramePair *pair, float phase,
             hd_draw_layers(hd.masks, 1 + p->glyph_count);
         } else {
             p_glUniform1f(p_glGetUniformLocation(hd.menu, "phase"), phase);
+            int map = scene == HD_WORLD_MAP;
+            if (map) {
+                // Unbind the previous resolve before reusing its attachment.
+                p_glActiveTexture(PSXGL_TEXTURE0 + 5);
+                glBindTexture(GL_TEXTURE_2D, hd.image[1]);
+                p_glBindFramebuffer_raw(PSXGL_DRAW_FRAMEBUFFER, hd.fbo);
+                glClearColor(0, 0, 0, 0);
+                glClear(GL_COLOR_BUFFER_BIT);
+                glClearColor(0, 0, 0, 1);
+            }
             hd_draw_layers(0, menu_layers);
-            // Preserve postprocessing on stationary pixels. Reconstruct
-            // everything inside the sweep, including newly revealed areas.
-            p_glUniform1i(p_glGetUniformLocation(hd.menu, "pass_index"), 4);
+            if (map) {
+                p_glBindFramebuffer_raw(PSXGL_DRAW_FRAMEBUFFER, 0);
+                glBindTexture(GL_TEXTURE_2D, hd.layer_textures[3]);
+            }
+            // Keep native postprocessing outside the sweep. The map also
+            // needs an opaque foundation before replacing a native pixel.
+            p_glUniform1i(p_glGetUniformLocation(hd.menu, "pass_index"), map ? 5 : 4);
             glDrawArrays(GL_TRIANGLES, 0, 6);
             p_glUniform1i(p_glGetUniformLocation(hd.menu, "pass_index"), 0);
         }
@@ -493,7 +507,7 @@ static void hd_draw_slots(int slot, const HdScene *p, const HdFramePair *pair,
         uint64_t now = rt_now_ns();
         if (hd_pressure(now) || !interval->native_at) break;
         if (now < due + interval->step * 3 / 4 && now + pace.swap < interval->end)
-            hd_swap();
+            hd_swap(HD_SWAP_EXTRA);
     }
 }
 
@@ -582,7 +596,10 @@ static void hd_interpolate_frames(int slot, int w, int h) {
         if ((p->model_type == HD_MAGNIFIER) != (hd_previous_scene.model_type == HD_MAGNIFIER)) {
             continuous = 0;
         }
-        if (continuous) {
+        // hd_add_draw encodes only two atlas choices. Do not silently
+        // reinterpret a stale history name as the incoming texture.
+        if (continuous && (!hd.atlas || hd.atlas == hd_canvas_history.tex) &&
+            (!p->atlas || (p->atlas == hd_canvas_slots[slot].tex && p->atlas != hd.atlas))) {
             hd_build_pair(&pair, p, slot);
         }
         if (p->faces) {
@@ -670,8 +687,9 @@ static void hd_finish_credits(int slot) {
 
 static void hd_original(void) {
     if (hd.duplicate) {
+        pace.timeline.paced_target = 0;
         return;
     }
     if (!hd.error && !hd_pressure(rt_now_ns())) hd_wait_until(pace.interval.native_at);
-    hd_swap();
+    hd_swap(HD_SWAP_NATIVE);
 }

@@ -51,6 +51,8 @@ static uint64_t hd_schedule(HdClock *h, uint64_t now, int duration, int reserve)
 // fields, including holds. An overdue optional pose never moves the epoch.
 typedef struct {
     uint64_t anchor, last_swap, lead;
+    // Target time of the previous native picture, only after a real extra swap.
+    uint64_t paced_target;
     uint32_t field;
     unsigned recovery;
 } HdTimeline;
@@ -71,6 +73,7 @@ static HdInterval hd_interval(HdTimeline *t, HdClock *clock, uint64_t now, uint6
     if (!t->anchor || elapsed > 2 || now > t->anchor + 8 * period ||
         t->anchor > now + 2 * period) {
         t->anchor = now;
+        t->paced_target = 0;
         t->lead = 0;
     } else {
         t->anchor += elapsed * period;
@@ -85,10 +88,15 @@ static HdInterval hd_interval(HdTimeline *t, HdClock *clock, uint64_t now, uint6
     // A two-field menu pair needs both fields. Keep the same fixed grace
     // and the original PAL anchor so late work cannot extend the deadline.
     uint64_t end = t->anchor + duration * period + period / 4;
-    // When the cadence changes, do not add an extra field of latency
-    // between native swaps just to fit more intermediate poses.
-    if (t->last_swap && elapsed == (uint32_t)duration) {
-        uint64_t limit = t->last_swap + duration * period + period / 16;
+    // Drop this expired pair. A persistent phase shift must not also
+    // invalidate every subsequent pair arriving at the PAL rate.
+    if (now >= end) t->anchor = 0;
+    // An immediate native fallback is not a pacing reference. Reusing it
+    // could leave less than the swap cost on every subsequent field.
+    // Bound a paced pair in target time: last_swap is an entry timestamp
+    // and using it here would subtract the swap lead a second time.
+    if (t->paced_target && elapsed == (uint32_t)duration) {
+        uint64_t limit = t->paced_target + duration * period + period / 16;
         if (end > limit) end = limit;
     }
     uint64_t last = start + (phases - 1) * step;

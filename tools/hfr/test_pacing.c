@@ -20,7 +20,8 @@ static uint64_t rt_now_ns(void) { return now; }
 static void SDL_DelayPrecise(uint64_t ns) { now += ns; }
 static uint64_t mmv3_hfr_audio_until(void) { return audio; }
 static uint64_t mmv3_hfr_wait_since(void) { return waiting; }
-static void gl_window_swap(void) { now += 100; }
+static uint64_t swap_cost = 100;
+static void gl_window_swap(void) { now += swap_cost; }
 
 static unsigned ids, issued, ready, probes, deleted, results;
 static int bits = 64;
@@ -73,7 +74,7 @@ static void (*p_glDeleteSync)(void *) = discard;
 static void frame(void) {
     hd_timer_begin(HD_NATIVE);
     hd_timer_end(HD_NATIVE);
-    hd_swap();
+    hd_swap(HD_SWAP_NATIVE);
     now += HD_FIELD_NS;
     ++hd.pal;
 }
@@ -88,11 +89,65 @@ static void congest(void) {
     assert(!hd_begin_interval(1, 0));
 }
 
+// PAL arrivals are independent of the previous swap's return time.
+static void check_cpu_pacing(void) {
+    const uint64_t field = HD_FIELD_NS;
+    hd_pacing_reset();
+    hd.pal = 1;
+    pace.swap = swap_cost = 3110000;
+    pace.timeline.anchor = now - field;
+    pace.timeline.last_swap = pace.timeline.paced_target = now - 19960000;
+    // The old cap really is too short. Keep it for this pair.
+    assert(!hd_begin_interval(1, 0));
+    assert(pace.interval.end - now < hd_reserve());
+    hd_swap(HD_SWAP_NATIVE);
+    assert(!pace.timeline.paced_target);
+    now = pace.timeline.last_swap + field;
+
+    // No query bits, no change in producer speed, no timer reset. Recover
+    // immediately and keep the same lead even once it exceeds field / 16.
+    for (int i = 0; i < 120; ++i) {
+        uint64_t arrival = now;
+        ++hd.pal;
+        assert(hd_begin_interval(1, 0));
+        uint64_t due = pace.interval.first;
+        assert(hd_admit(due, 0) && hd_admit(due, 1));
+        hd_wait_until(due - pace.timeline.lead);
+        hd_swap(HD_SWAP_EXTRA);
+        hd_wait_until(pace.interval.native_at);
+        hd_swap(HD_SWAP_NATIVE);
+        assert(pace.timeline.paced_target == due + pace.interval.step);
+        assert(now <= arrival + field);
+        now = arrival + field;
+    }
+    // A flushed pose that missed its deadline does not arm the cap.
+    ++hd.pal;
+    assert(hd_begin_interval(1, 0));
+    now = pace.interval.end;
+    assert(!hd_admit(pace.interval.first, 1));
+    hd_swap(HD_SWAP_NATIVE);
+    assert(!pace.timeline.paced_target);
+    assert(pace.timeline.last_swap + swap_cost == now);
+
+    now += 505000000;
+    ++hd.pal;
+    assert(hd_begin_interval(1, 0) && pace.timeline.anchor == now);
+    hd_swap(HD_SWAP_EXTRA);
+    audio = now + 1;
+    assert(hd_pressure(now));
+    hd_swap(HD_SWAP_NATIVE);
+    assert(!pace.timeline.paced_target && !hd.clock.next_ns);
+    audio = 0;
+    swap_cost = 100;
+    hd.clock = (HdClock){0};
+}
+
 int main(void) {
     hd.multiple = 2;
     bits = 0;
     hd_pacing_init();
     assert(!pace.timing && !ids);
+    check_cpu_pacing();
     hd_pacing_close();
     bits = 64;
 

@@ -3,6 +3,13 @@
 #include "sampling.inc"
 
 int main(void) {
+    assert(hd_canvas_contains(128, 96, 8, 16, 120, 80));
+    assert(!hd_canvas_contains(128, 96, 9, 16, 120, 80));
+    assert(!hd_canvas_contains(128, 96, 8, 17, 120, 80));
+    assert(!hd_canvas_contains(128, 96, -1, 0, 1, 1));
+    assert(!hd_canvas_contains(128, 96, 0, 0, 1, 0));
+    assert(!hd_canvas_contains(128, 96, INT32_MAX, 0, 1, 1));
+    assert(!hd_canvas_contains(0, 0, 0, 0, 1, 1));
     // Same draw size, different packs, cropped and mirrored UVs.
     assert(hd_source_extent(8, 20, 8, 192, 12) == 192);
     assert(hd_source_extent(8, 20, 8, 90, 12) == 90);

@@ -17,7 +17,7 @@ static struct {
     HdTimer timers[HD_QUERY_COUNT];
     unsigned read, write, epoch;
     uint64_t cpu[3], gpu[3], swap, started;
-    int timing, open;
+    int timing, open, presented_extra;
     unsigned congested, probed;
     void *probe;
     HdClientWait client_wait;
@@ -63,6 +63,7 @@ static void hd_pacing_reset(void) {
     pace.congested = 0;
     ++pace.epoch;
     pace.timeline = (HdTimeline){0};
+    pace.presented_extra = 0;
     pace.swap = HD_FIELD_NS / 128;
     for (int i = 0; i < 3; ++i) {
         pace.cpu[i] = HD_FIELD_NS / 64;
@@ -152,6 +153,7 @@ static int hd_pressure(uint64_t now) {
     if (now >= mmv3_hfr_audio_until() &&
         (!waiting || now <= waiting + HD_FIELD_NS * 3 / 4)) return 0;
     pace.timeline.recovery = 7;
+    pace.timeline.paced_target = 0;
     pace.interval.native_at = 0;
     hd.clock.next_ns = 0;
     return 1;
@@ -168,10 +170,21 @@ static void hd_wait_until(uint64_t target) {
     }
 }
 
-static void hd_swap(void) {
-    pace.timeline.last_swap = rt_now_ns();
+enum HdSwapKind { HD_SWAP_NATIVE, HD_SWAP_EXTRA };
+
+static void hd_swap(enum HdSwapKind kind) {
+    HdTimeline *t = &pace.timeline;
+    t->last_swap = rt_now_ns();
     gl_window_swap();
-    hd_measure(&pace.swap, rt_now_ns() - pace.timeline.last_swap);
+    hd_measure(&pace.swap, rt_now_ns() - t->last_swap);
+    if (kind == HD_SWAP_EXTRA) {
+        pace.presented_extra = 1;
+    } else {
+        // Never count a scheduled, drawn or flushed pose as displayed.
+        t->paced_target = pace.presented_extra && pace.interval.native_at
+            ? pace.interval.native_at + t->lead : 0;
+        pace.presented_extra = 0;
+    }
 }
 
 static uint64_t hd_reserve(void) {

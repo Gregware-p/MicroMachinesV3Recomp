@@ -5,6 +5,13 @@
 
 enum { HD_CANVAS_LIMIT = 4096, HD_CANVAS_ROWS = 128 };
 
+// Canvas coordinates feed texelFetch, which does not clamp to the texture.
+// Test sizes before subtracting so even a corrupted extent cannot overflow.
+static int hd_canvas_contains(int width, int height, int x, int y, int w, int h) {
+    return w > 0 && h > 0 && w <= width && h <= height &&
+           x >= 0 && y >= 0 && x <= width - w && y <= height - h;
+}
+
 // Use the mapped UV span, not the screen rectangle or the whole PNG.
 // The renderer supplies dimensions even when only the GL copy survives.
 static int hd_source_extent(float a, float b, float c, uint32_t pixels, uint32_t units) {

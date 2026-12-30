@@ -22,20 +22,26 @@ static void hd_upload_draws(int slot, int n, GLuint a, GLuint b) {
     int w = p->scene == HD_WORLD_MAP ? 640 : 320, h = w * 4 / 5;
     GLuint g = hd.menu;
     p_glUseProgram(g);
+    p_glUniform1i(p_glGetUniformLocation(g, "map_replay"), p->scene == HD_WORLD_MAP);
     hd_bind_texture(g, 0, "previous_frame", a);
     hd_bind_texture(g, 1, "next_frame", b);
     hd_bind_texture(g, 3, "draws", hd.layer_textures[1]);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, HD_DRAW_COLUMNS, n, GL_RGBA, GL_FLOAT, hd_draws);
-    hd_bind_texture(g, 8, "atlas", hd.atlas);
-    hd_bind_texture(g, 9, "next_atlas", p->atlas);
-    hd_bind_texture(g, 5, "background",
-                    hd.map_ready ? hd.layer_textures[3] : hd_backgrounds[slot].tex);
-    p_glUniform1i(p_glGetUniformLocation(g, "copy_mode"), hd.map_ready);
+    hd_bind_texture(g, 8, "atlas", hd.atlas ? hd.atlas : a);
+    hd_bind_texture(g, 9, "next_atlas", p->atlas ? p->atlas : b);
+    // A recycled slot may still hold another scene's clean page. Use
+    // screen coordinates when the only safe fallback is the native image.
+    int screen_copy = hd.map_ready || (!p->background && !hd.results);
+    GLuint background = hd.map_ready ? hd.layer_textures[3] :
+                        p->background ? hd_backgrounds[slot].tex : a;
+    hd_bind_texture(g, 5, "background", background);
+    p_glUniform1i(p_glGetUniformLocation(g, "copy_mode"), screen_copy);
     p_glUniform1i(p_glGetUniformLocation(g, "results"), hd.results);
     if (hd.results) {
         hd_bind_texture(g, 5, "background", hd_trophy_slots[slot].tex);
     }
-    hd_bind_texture(g, 4, "masks", 0);
+    // Keep a complete, non-attached sampler during the ID passes.
+    hd_bind_texture(g, 4, "masks", a);
     p_glUniform2f(p_glGetUniformLocation(g, "dimensions"), w, h);
     p_glUniform4f(p_glGetUniformLocation(g, "frame"), p->lx, p->ly, (float)p->lw / w,
                   (float)p->lh / h);
@@ -73,7 +79,7 @@ static int hd_prepare_menu(int slot, int n, GLuint a, GLuint b, int sprites) {
     if (hd.mask_width != p->lw || hd.mask_height != p->lh) {
         hd.mask_width = hd.mask_height = 0;
         hd_menu_texture(hd.layer_textures[2], GL_RGBA8, p->lw, p->lh, GL_RGBA, GL_UNSIGNED_BYTE);
-        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindTexture(GL_TEXTURE_2D, a);
         if (glGetError() != GL_NO_ERROR) return 0;
         hd.mask_width = p->lw;
         hd.mask_height = p->lh;
@@ -106,6 +112,18 @@ static int hd_prepare_menu(int slot, int n, GLuint a, GLuint b, int sprites) {
             glDrawArrays(GL_TRIANGLES, 0, n * 6);
             glLogicOp(GL_COPY);
             glDisable(GL_COLOR_LOGIC_OP);
+        }
+    }
+    if (ok && p->scene == HD_WORLD_MAP) {
+        // The clean interface page is not live on the map. Reuse its
+        // RGBA8 storage, never the platform-dependent window alpha.
+        if (hd.map_ready || p->background) {
+            ok = 0;
+        } else {
+            p_glFramebufferTexture2D(PSXGL_DRAW_FRAMEBUFFER, PSXGL_COLOR_ATTACHMENT0,
+                                     GL_TEXTURE_2D, hd.layer_textures[3], 0);
+            ok = p_glCheckFramebufferStatus(PSXGL_DRAW_FRAMEBUFFER) ==
+                 PSXGL_FRAMEBUFFER_COMPLETE;
         }
     }
     p_glBindFramebuffer_raw(PSXGL_DRAW_FRAMEBUFFER, 0);

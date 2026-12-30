@@ -37,7 +37,7 @@ void main() {
         vec2 hi=max(start.xy+start.zw,end.xy+end.zw)+1./frame.zw;
         rectangle=start==end ? vec4(-1.) : vec4(lo,hi-lo);
     }
-    if (pass_index==4) rectangle=vec4(0.,0.,dimensions);
+    if (pass_index==4 || pass_index==5) rectangle=vec4(0.,0.,dimensions);
     // The visibility pass uses the true endpoint, which may differ in size
     // from the pose moved between frames. Measure one display pixel here.
     stride = 1. / (max(vec2(1.), rectangle.zw) * frame.zw);

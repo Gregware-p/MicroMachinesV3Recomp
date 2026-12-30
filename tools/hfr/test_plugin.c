@@ -118,7 +118,8 @@ static void check_native_priority(void) {
         }
         // A two-field pair following a one-field pair can arrive after
         // a gap. Its deadline must also respect the previous native swap.
-        HdTimeline mixed = {.anchor = now - 2 * field, .field = 0, .last_swap = now - field};
+        HdTimeline mixed = {.anchor = now - 2 * field, .field = 0,
+                            .last_swap = now - field, .paced_target = now - field};
         HdClock next = {0};
         p = hd_interval(&mixed, &next, now, now, 2, n, 2, 0);
         assert(p.phases == 2 * n && p.native_at > now);
@@ -126,6 +127,13 @@ static void check_native_priority(void) {
         now += 3 * field;
         p = hd_interval(&t, &clock, now, now, 3, n, 1, 0);
         assert(!p.phases && !p.native_at && !clock.next_ns);
+        // A shift shorter than the eight-field reset threshold can
+        // persist indefinitely. Never reschedule the expired pair itself.
+        now += field;
+        p = hd_interval(&t, &clock, now, now, 4, n, 1, field / 8);
+        assert(p.phases == n && t.anchor == now && p.end == now + field + field / 4);
+        t.last_swap = now;
+        assert(!hd_slot_fits(now, now, &t, &p, 0, 0));
     }
 }
 

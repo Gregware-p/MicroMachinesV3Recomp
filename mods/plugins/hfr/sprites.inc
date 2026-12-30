@@ -67,11 +67,32 @@ static void hd_reset_canvases(int page) {
     hd_second_triangle = NULL;
 }
 
+static int hd_valid_sources(const HdSurface *s, const HdRect *rect, int count, int grid) {
+    for (int i = 0; i < count; ++i) {
+        const HdRect *r = &rect[i];
+        if (!r->source) {
+            // Composite layers may come from a finished frame. The map
+            // grid has no clean auxiliary page to substitute for a tile.
+            if (r->tw || r->th || (grid && hd_is_grid_tile(*r))) return 0;
+            continue;
+        }
+        if (r->source != s->tex ||
+            !hd_canvas_contains(s->w, s->h, r->tu, r->tv, r->tw, r->th)) return 0;
+    }
+    return 1;
+}
+
 // Publication follows the producer's GPU fence. Never transfer an atlas
 // that still has pending vertices or issue extra draws after the fence.
 static int hd_can_publish(int page) {
     HdCanvasBatch *b = hd_batches + page;
-    return !b->count && (!hd_pages[page].atlas || !b->clear);
+    const HdScene *p = hd_pages + page;
+    const HdSurface *s = hd_canvas_pages + page;
+    if (b->count || (p->atlas && (b->clear || s->tex != p->atlas))) return 0;
+    if (!p->atlas) return p->scene != HD_WORLD_MAP;
+    return hd_valid_sources(s, p->rect, p->n, p->scene == HD_WORLD_MAP) &&
+           hd_valid_sources(s, p->glyphs, p->glyph_count, 0) &&
+           hd_valid_sources(s, p->labels, p->foreground_count, 0);
 }
 
 // Geometry uses a fixed logical viewport. Growing either dimension leaves

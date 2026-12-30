@@ -4,7 +4,7 @@
 uniform sampler2D previous_frame, next_frame, masks, background, atlas, next_atlas;
 uniform vec4 frame;
 uniform vec2 dimensions;
-uniform int pass_index, copy_mode, results;
+uniform int pass_index, copy_mode, results, map_replay;
 uniform sampler2D share_history, share_end;
 uniform float phase;
 in vec2 point;
@@ -155,10 +155,27 @@ void main() {
         result=vec4(0.,0.,0.,float(SWEPT>>8)/255.);
         return;
     }
-    if (pass_index==4) {
-        if ((mask_at(point*dimensions,1)&SWEPT)!=0) discard;
+    if (pass_index==4 || pass_index==5) {
+        if ((mask_at(point*dimensions,1)&SWEPT)!=0) {
+            if (pass_index==4) discard;
+            // A swept rectangle describes motion, not ink. Premultiplied
+            // replay over transparent black accumulates coverage in alpha.
+            // Keep real black tiles and shadows over an opaque background.
+            vec4 layer=texelFetch(background,ivec2(gl_FragCoord.xy),0);
+            if (layer.a>=.999) {
+                result=vec4(layer.rgb,1.);
+                return;
+            }
+        }
         result=vec4(original_pixel(),1.);
         return;
+    }
+    if (map_replay!=0 && pass_index!=1) {
+        // The resolve preserves every stationary pixel. Skip the expensive
+        // atlas taps outside the sweep, even for a full-screen tile grid.
+        vec2 q=(gl_FragCoord.xy-frame.xy)/frame.zw;
+        q.y=dimensions.y-q.y;
+        if ((mask_at(q,1)&SWEPT)==0) discard;
     }
     int type=int(palette.w);
     if (pass_index==1 && (type==HD_MODE_PORTRAIT || type==HD_MODE_TEXT_PAGE)) discard;
