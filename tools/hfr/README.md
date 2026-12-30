@@ -42,6 +42,14 @@ buffer or a blocked producer, and resumes in stages. It still blits the
 game frame. GPU timer queries are optional. A driver stall, a slow native
 frame or an audio device failure can still interrupt playback.
 
+If six of eight timestamp pairs remain outstanding for eight consecutive
+native frames, the presenter inserts a single fence. It polls with zero
+timeout once per native frame. If the fence signals while older timestamps
+are still unavailable, the presenter stops issuing queries for that context
+and uses CPU and swap costs. While the fence is pending the queue still
+limits optional work. A zero-width timestamp counter selects CPU timing
+from the start.
+
 When interpolation is active, the audio ring has room for a burst of
 samples as the host catches up. Its extra capacity covers the pacer's
 12-field limit, one incoming PAL field and two device blocks. Playback

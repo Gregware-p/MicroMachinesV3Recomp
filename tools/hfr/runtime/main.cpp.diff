@@ -76,8 +76,7 @@
          spu_output_flush();
          g_audio_cycle_resync = 0;
          if (legacy && sdl_audio_device)
-@@ -10705,8 +10708,22 @@
-                         toggle_live_pad_mode(s);
+@@ -10706,7 +10709,21 @@
          } else if (ev.type == SDL_MOUSEBUTTONDOWN) {
              latch_mouse_button_down(ev.button);
          } else if (ev.type == SDL_KEYDOWN) {

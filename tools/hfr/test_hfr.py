@@ -310,6 +310,23 @@ endforeach()
                 )
                 subprocess.run([exe], cwd=self.folder, check=True)
 
+    def test_presentation_timer_progress(self):
+        cc = shutil.which("clang") or shutil.which("cc")
+        if not cc:
+            self.skipTest("A C11 compiler is required")
+        (self.folder / "psx_video_timing.h").write_text(
+            "#define PSX_BOARD_CPU_HZ 33868800u\n#define PSX_VBLANK_CYCLES_PAL 680823u\n",
+            encoding="utf-8",
+        )
+        exe = self.folder / "pacing.exe"
+        subprocess.run(
+            [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", self.folder, "-I", HFR,
+             HERE / "test_pacing.c", "-o", exe],
+            check=True,
+            cwd=self.folder,
+        )
+        subprocess.run([exe], cwd=self.folder, check=True)
+
     def test_activation_and_clock(self):
         tmp_path = self.folder
         cc = shutil.which("clang") or shutil.which("cc")

@@ -40,10 +40,7 @@
      "uniform int u_maskset;   /* GP0(E6h) set-mask: OR bit15 into output */\n"
      "uniform int u_aniso;     /* [video] anisotropic_filtering, 1..16 */\n"
      "uniform float u_shift;\n"
-@@ -2384,8 +2388,11 @@
-     "   * AND this prim's packet carried full GTE projection provenance, so the\n"
-     "   * default is the PS1's affine (noperspective) mapping. */\n"
-     "  vec2 uv = (v_persp != 0) ? v_uv_p : v_uv;\n"
+@@ -2387,5 +2391,8 @@
      "  vec2 dx=dFdx(uv), dy=dFdy(uv);\n"
 +    "\n#ifdef HFR_CAPTURE\n"
 +    "  vec2 fp=(v_filter & 32)!=0 ? vec2(0.) : u_hfr_footprint; uv -= (dx+dy)*fp.y; dx *= fp.x; dy *= fp.x;\n"
@@ -303,7 +300,7 @@
          sw_draw_shaded_textured_triangle(x0,y0,u0,v0,c0,x1,y1,u1,v1,c1,x2,y2,u2,v2,c2,cx,cy,tp,raw);
      if (s_raster_ok) {
          int xs[3]={x0,x1,x2}, ys[3]={y0,y1,y2}, us[3]={u0,u1,u2}, vs[3]={v0,v1,v2};
-@@ -6034,8 +6111,12 @@
+@@ -6034,6 +6111,10 @@
          sw_draw_flat_rect(x,y,w,h,c);
          native_draw_end(faithful);
      }
@@ -314,8 +311,6 @@
 +    }
      gpu_flat_rect(x,y,w,h,c, s_semi_en?s_semi_mode:-1);
  }
- static void glb_draw_textured_rect(int x,int y,int w,int h,int u,int v,uint16_t cx,uint16_t cy,uint16_t tp){
-     const int native_required = cpu_raster_required();
 @@ -6710,8 +6791,9 @@
      s_uClut  = p_glGetUniformLocation(s_tex_prog, "u_clut");
      s_uDepth = p_glGetUniformLocation(s_tex_prog, "u_depth");

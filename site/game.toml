@@ -84,6 +84,7 @@ experimental = true
 offline_only = false
 
 [[mods]]
+# Delayed OpenGL timestamps checked with simulated query lag on Windows x64.
 # PAL audio catch-up checked on Windows x64 at 100 and 1,000 FPS.
 # The buffer change does not add a setting or change the playback target.
 id = "mmv3.high-frame-rate"
